@@ -1,7 +1,7 @@
 {
     "name": "puttputtplanet",
     "type": "module",
-    "version": "1.0.16",
+    "version": "1.0.17",
     "description": "Putt Putt Planet website",
     "main": "bin/build.js",
     "scripts": {
@@ -38,21 +38,21 @@
     "homepage": "https://puttputtplanet.com",
     "devDependencies": {
         "async": "^3.2.6",
-        "axios": "^1.20.0",
+        "axios": "^1.22.0",
         "chalk": "^6.0.1",
         "cheerio": "^1.2.0",
         "clean-css": "5.3.3",
-        "eslint": "^10.13.0",
+        "eslint": "^10.16.0",
         "fs-extra": "^11.4.1",
-        "glob": "^14.0.6",
+        "glob": "^15.0.3",
         "gulp-rename": "^2.1.0",
         "jest": "^30.5.2",
         "os": "^0.1.2",
         "path": "^0.12.7",
         "pretty-bytes": "^7.2.0",
-        "rsync": "^0.6.1",
+        "rsync": "^0.7.0",
         "shelljs": "^0.10.0",
-        "terser": "^5.51.3",
-        "yargs": "^18.2.0"
+        "terser": "^5.51.4",
+        "yargs": "^18.2.1"
     }
 }
