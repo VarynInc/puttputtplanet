@@ -18,3 +18,5 @@
 - private/.enginesis_auth.json
 - sitedev/
 - test/
+- services/serverConfig.php
+- eslint.config.js
