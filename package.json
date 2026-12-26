@@ -1,7 +1,7 @@
 {
     "name": "puttputtplanet",
     "type": "module",
-    "version": "1.0.19",
+    "version": "1.0.20",
     "description": "Putt Putt Planet website",
     "main": "bin/build.js",
     "scripts": {
@@ -44,7 +44,7 @@
         "clean-css": "5.3.3",
         "eslint": "^10.17.0",
         "fs-extra": "^11.4.1",
-        "glob": "^15.0.14",
+        "glob": "^15.0.15",
         "gulp-rename": "^2.1.0",
         "jest": "^30.5.2",
         "os": "^0.1.2",
