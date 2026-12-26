@@ -1,5 +1,4 @@
-/**  commonUtilities.js
- *
+/**
  * @module commonUtilities
  * @classdesc
  *   A static object of utility functions for handling common problems
@@ -13,8 +12,8 @@
  * @exports commonUtilities
  */
 
-export default {
-    version: "1.7.10",
+export const CommonUtilities = {
+    version: "1.8.2",
     _base64KeyStr: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=",
     _testNumber: 0,
 

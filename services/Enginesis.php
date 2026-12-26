@@ -79,7 +79,8 @@ class Enginesis {
      * Set up the Enginesis environment so it is able to easily make service requests with the server.
      *
      * @param int $siteId Your assigned site id.
-     * @param string $enginesisServer which Enginesis server you want to connect with. Leave empty or '*' to match current stage.
+     * @param string|null $enginesisServer which Enginesis server you want to connect with. Use '*' or null to match the current
+     *   stage, '' for live/production, a stage such as '-q', or a specific host. See `setServiceHost()`.
      * @param string $developerKey Your developer key. Must be set before any API calls can be made, but can be set later with setDeveloperKey().
      * @param string $debugFunction A function to call for debug logging, defaults to NULL. What is the signature of this function?
      */
@@ -87,7 +88,7 @@ class Enginesis {
         // @todo: Should initialize to false and only set when requested.
         $this->m_debug = true;
         $this->m_server = $this->serverName();
-        $this->m_stage = $this->serverStage($this->m_server);
+        $this->m_stage = $this->serverStage();
         $this->m_lastError = Enginesis::noError();
         $this->m_siteId = $siteId;
         $this->m_userId = 0;
@@ -113,9 +114,6 @@ class Enginesis {
         $this->m_tokenStatus = EnginesisRefreshStatus::missing;
         $this->setServerPaths();
         $this->setServiceHost($enginesisServer);
-        $serviceRoot = $this->m_serviceProtocol . '://' . $this->m_serviceHost;
-        $this->m_serviceEndPoint = $serviceRoot . '/index.php';
-        $this->m_avatarEndPoint = $serviceRoot . '/avatar/';
         if ($debugFunction != null) {
             $this->setDebugFunction($debugFunction);
         }
@@ -135,7 +133,7 @@ class Enginesis {
      */
     private function reset () {
         $this->m_server = $this->serverName();
-        $this->m_stage = $this->serverStage($this->m_server);
+        $this->m_stage = $this->serverStage();
         $this->m_lastError = Enginesis::noError();
         $this->m_userId = 0;
         $this->m_isLoggedIn = false;
@@ -198,12 +196,21 @@ class Enginesis {
     }
 
     /**
-     * Determine if the $id is valid.
-     * @param $id
-     * @return bool
+     * Determine if the id is a valid id for a database object: an integer greater than 0. Integer strings
+     * such as "42" are accepted because ids often arrive from request parameters or database results as strings.
+     * Null, booleans, floats, negative numbers, 0, and non-numeric strings (such as "1.5", "12abc", or "") are not
+     * valid. This does not validate if the id is assigned to an actual object.
+     * @param mixed $id Expected object id, an integer or a string of decimal digits.
+     * @return boolean True if the id is considered valid.
      */
-    public function isValidId ($id) {
-        return $id != null && $id > 0;
+    public function isValidId($id) {
+        if (is_int($id)) {
+            return $id > 0;
+        }
+        if (is_string($id) && ctype_digit($id)) {
+            return filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
+        }
+        return false;
     }
 
     /**
@@ -305,7 +312,7 @@ class Enginesis {
             $dateStr = null;
         } elseif (is_object($date)) {
             $dateStr = $date->format($mysqlFormat);
-        } elseif (is_integer($date)) {
+        } elseif (is_int($date)) {
             $dateStr = date($mysqlFormat, $date);
         } elseif (strtolower($date) == 'now') {
             $dateStr = date($mysqlFormat);
@@ -652,14 +659,42 @@ class Enginesis {
     }
 
     /**
-     * Parse the given host name to determine which stage we are currently running on.
-     * @param string $hostName Host name or domain name to parse. If null we try the current `serverName()`.
+     * Get the stage set in the server environment with `ENGINESIS_SERVER_STAGE`, such as from Apache mod_env or
+     * an environment variable. Expected to be one of -l, -d, -q, -x, or either 'live' or an empty string for live.
+     * @return string|null The -l, -d, -q, -x part, '' for live, or null if it is not set or it is not a valid stage.
+     */
+    public static function serverStageFromEnvironment() {
+        $stage = $_SERVER['ENGINESIS_SERVER_STAGE'] ?? $_SERVER['REDIRECT_ENGINESIS_SERVER_STAGE'] ?? getenv('ENGINESIS_SERVER_STAGE');
+        if ( ! is_string($stage)) {
+            return null;
+        }
+        $stage = strtolower(trim($stage));
+        if ($stage === '' || $stage === 'live') {
+            return '';
+        }
+        return preg_match('/^-[dlqx]$/', $stage) === 1 ? $stage : null;
+    }
+
+    /**
+     * Determine which stage we are currently running on. If a host name is provided, parse that
+     * to get the stage indicated. If no host is provided, first check if it was set from the environment
+     * such as Apache mod_env or a server environment variable. Otherwise try to determine the stage from
+     * the current host name we are running under.
+     * @param string|null $hostName Host name or domain name to parse. If null we try the current environment then
+     *   `serverName()`. An empty string skips the environment and uses `serverName()`.
      * @return string The -l, -d, -q, -x part, or '' for live.
      */
-    public function serverStage($hostName = '') {
+    public function serverStage($hostName = null) {
+        if ($hostName === null) {
+            // first check if set from environment
+            $stage = self::serverStageFromEnvironment();
+            if ($stage !== null) {
+                return $stage;
+            }
+        }
         // assume live until we prove otherwise
         $targetPlatform = '';
-        if (strlen($hostName) == 0) {
+        if (empty($hostName)) {
             $hostName = $this->getServerName();
         }
         if (strpos($hostName, '.') === false) {
@@ -719,18 +754,26 @@ class Enginesis {
      * this is running on https://www.varyn.com and the stage is -q, then the expected Enginesis service is
      * running at https://enginesis.varyn-q.com/.
      *
-     * @param string|null $enginesisServer The intended stage, a full domain, or empty.
-     *     - if empty or "*", match the current domain: www.varyn-q.com becomes enginesis.varyn-q.com. This should be the most common usage.
-     *     - a stage designation, match to current domain but on that stage: specifying -q while currently on www.vary.com becomes enginesis.varyn-q.com.
-     *     - anything else forces the service endpoint to exactly that specification.
+     * @param string|null $enginesisServer The intended stage, a full domain, or '*' or null to match the current environment.
+     *     - if null or "*", match the current domain: www.varyn-q.com becomes enginesis.varyn-q.com. This should be the most common usage.
+     *       If the stage is set in the environment (see `serverStageFromEnvironment()`) then use the current domain on that stage:
+     *       www.varyn.com with ENGINESIS_SERVER_STAGE=-d becomes enginesis.varyn-d.com.
+     *     - a stage designation, match to current domain but on that stage: specifying -q while currently on www.varyn.com becomes enginesis.varyn-q.com.
+     *       An empty string always means live/production.
+     *     - anything else forces the service endpoint to exactly that host.
+     *   The service is always accessed with https. If a different scheme is specified, such as http://, it is ignored.
      */
     public function setServiceHost($enginesisServer = null) {
         $defaultEnginesisService = 'enginesis';
-        $protocol = $this->getServiceProtocol();
+        $protocol = 'https'; // Enginesis services do not support http
         $enginesisServiceHost = '';
         if ($enginesisServer === null || $enginesisServer === '*') {
             // Caller doesn't know which stage, converse with the one that matches the stage we are on
             $currentHost = $this->getServerName();
+            $environmentStage = self::serverStageFromEnvironment();
+            if ($environmentStage !== null) {
+                $currentHost = $this->domainForTargetStage($environmentStage, $currentHost);
+            }
             // drop the host service, if one exists, so we can replace it with 'enginesis'.
             if ($this->m_siteId !== 100) {
                 $enginesisServiceHost .= $defaultEnginesisService . '.';
@@ -750,13 +793,13 @@ class Enginesis {
                 $URLParts['host'] = $URLParts['path'];
                 unset($URLParts['path']);
             }
-            if (isset($URLParts['scheme'])) {
-                $protocol = $URLParts['scheme'];
-            }
             $enginesisServiceHost = $URLParts['host'];
         }
         $this->m_serviceHost = $enginesisServiceHost;
         $this->m_serviceProtocol = $protocol;
+        $serviceRoot = $this->getServiceRoot();
+        $this->m_serviceEndPoint = $serviceRoot . 'index.php';
+        $this->m_avatarEndPoint = $serviceRoot . 'avatar/';
         $this->debugInfo("Using host $protocol $enginesisServiceHost", __FILE__, __LINE__);
         return $this->m_serviceHost;
     }
@@ -3308,7 +3351,7 @@ class Enginesis {
      */
     public function conferenceGet($conferenceId) {
         $service = 'ConferenceGet';
-        if ( ! is_integer($conferenceId)) {
+        if ( ! is_int($conferenceId)) {
             $visibleId = $conferenceId;
             $conferenceId = 0;
         } else {
@@ -3333,7 +3376,7 @@ class Enginesis {
      */
     public function conferenceTopicGet($conferenceId, $topicId) {
         $service = 'ConferenceTopicGet';
-        if ( ! is_integer($conferenceId)) {
+        if ( ! is_int($conferenceId)) {
             $visibleId = $conferenceId;
             $conferenceId = 0;
         } else {
@@ -3359,7 +3402,7 @@ class Enginesis {
      */
     public function conferenceTopicList($conferenceId, $tags, $startDate, $endDate, $startItem, $numItems) {
         $service = 'ConferenceTopicList';
-        if ( ! is_integer($conferenceId)) {
+        if ( ! is_int($conferenceId)) {
             $visibleId = $conferenceId;
             $conferenceId = 0;
         } else {

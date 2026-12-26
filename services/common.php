@@ -21,6 +21,7 @@ require_once('version.php');
 require_once('serverConfig.php');
 require_once('Enginesis.php');
 require_once('LogMessage.php');
+
 if ( ! empty($_SERVER['DOCUMENT_ROOT'])) {
     define('ROOTPATH', $_SERVER['DOCUMENT_ROOT'] . DIRECTORY_SEPARATOR);
     $serverRootPath = dirname(ROOTPATH) . DIRECTORY_SEPARATOR;
@@ -322,15 +323,14 @@ function cleanXmlEntities ($string) {
 }
 
 /**
- * Return the protocol (http or https) the current server is running. This is designed to be used to help create fully qualified
- * URLs for client links so they match the current protocol.
- * @return string Current protocol (https|http).
+ * Return http or https based on how the current request was made. Since we now no longer accept http, this
+ * will only return https. We are leaving it in case the future introduces any new protocols and we need to
+ * not have all our codebase dependent on a hard-coded protocol.
+ *
+ * @return string 'https'.
  */
 function getServiceProtocol () {
-    if (isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) || isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https') {
-        return 'https';
-    }
-    return 'http';
+    return 'https';
 }
 
 /**
@@ -873,7 +873,7 @@ function verifyStage($includePassedTests = false) {
  * @return string Server domain.
  */
 function getCurrentDomain() {
-    return getServiceProtocol() . '://' . domainForTargetStage(serverStage(), ENGINESIS_SITE_DOMAIN);
+    return 'https://' . domainForTargetStage(serverStage(), ENGINESIS_SITE_DOMAIN);
 }
 
 /** ✅
@@ -1029,11 +1029,20 @@ function domainForTargetStage($targetStage, $hostName = null) {
 }
 
 /** ✅
- * Parse the given host name to determine which stage we are currently running on.
- * @param string $hostName Host name or domain name to parse. If null we try the current `serverName()`.
+ * Determine which stage we are currently running on. If a host name is provided, parse that to get the stage
+ * indicated. If no host is provided, first check if it was set from the environment with `ENGINESIS_SERVER_STAGE`.
+ * Otherwise try to determine the stage from the current host name we are running under.
+ * @param string|null $hostName Host name or domain name to parse. If null we try the current environment then
+ *   `serverName()`. An empty string skips the environment and uses `serverName()`.
  * @return string the -l, -d, -q, -x part, or '' for live.
  */
-function serverStage($hostName = '') {
+function serverStage($hostName = null) {
+    if ($hostName === null) {
+        $stage = Enginesis::serverStageFromEnvironment();
+        if ($stage !== null) {
+            return $stage;
+        }
+    }
     // assume live until we prove otherwise
     $targetPlatform = '';
     if (empty($hostName)) {
@@ -1193,11 +1202,7 @@ function serverDataFolder() {
  * @return string Current request protocol (e.g. https or https://)
  */
 function getServerHTTPProtocol ($return_full_protocol = true) {
-    $serverProtocol = getServiceProtocol();
-    if ($return_full_protocol) {
-        $serverProtocol .= '://';
-    }
-    return $serverProtocol;
+    return getServiceProtocol() . ($return_full_protocol ? '://' : '');
 }
 
 /**
@@ -1375,8 +1380,10 @@ function tokenArgsReplace ($text) {
     return $text;
 }
 
-/**
+/** ✅
  * Search $text for tokens in the form %token% and replace them with their respective parameter value.
+ * Token names are case-insensitive, but an exact match is preferred when parameters differ only by case.
+ * All tokens are replaced in a single pass, so a token that appears inside a parameter value is not replaced.
  * Example:
  *    $updatedText = tokenReplace ( "This %food% is a %meat% %food%.", ["food" => "sandwich", "meat" => "turkey"] )
  * will return "This sandwich is a turkey sandwich."
@@ -1386,15 +1393,24 @@ function tokenArgsReplace ($text) {
  */
 function tokenReplace ($text, $parameters) {
     if ( ! empty($text) && is_array($parameters) && count($parameters) > 0) {
+        $patterns = [];
+        $lowerCaseTokens = [];
         foreach ($parameters as $token => $value) {
-            $token = "%$token%";
-            if ($value === null) {
-                $value = '';
-            }
-            if (stripos($text, $token) !== false) {
-                $text = str_replace($token, $value, $text);
-            }
+            $token = (string) $token;
+            $patterns[] = preg_quote($token, '/');
+            $lowerCaseTokens += [strtolower($token) => $token];
         }
+        $text = preg_replace_callback(
+            '/%(' . implode('|', $patterns) . ')%/i',
+            function ($matches) use ($parameters, $lowerCaseTokens) {
+                $token = $matches[1];
+                if ( ! array_key_exists($token, $parameters)) {
+                    $token = $lowerCaseTokens[strtolower($token)];
+                }
+                return (string) $parameters[$token];
+            },
+            $text
+        );
     }
     return $text;
 }
@@ -1662,27 +1678,39 @@ function castBoolToString($value, $trueValue = 'true', $falseValue = 'false') {
     return $value ? $trueValue : $falseValue;
 }
 
-/**
- * Determine if a given value is something we an take to be a boolean value.
- * @param mixed $value must be scalar value to coerce to a boolean.
- * @return boolean $value coerced to either true or false.
+/** ✅
+ * Determine if a given value is something we can take to be a boolean value: a boolean, the integers 1 or 0,
+ * or one of the recognized strings (case-insensitive).
+ * @param mixed $value Any value to test.
+ * @return boolean True if $value can be interpreted as a boolean, otherwise false.
  */
 function isValidBool($value) {
-    if (is_integer($value)) {
+    if (is_bool($value)) {
+        return true;
+    } elseif (is_int($value)) {
         return $value === 1 || $value === 0;
     } elseif (is_string($value)) {
-        return in_array(strtolower($value), ['1', '0', 't', 'f', 'y', 'n', 'o', 'yes', 'no', 'true', 'false', 'on', 'off', 'checked']);
+        return in_array(strtolower($value), ['1', '0', 't', 'f', 'y', 'n', 'yes', 'no', 'true', 'false', 'on', 'off', 'checked'], true);
     }
     return false;
 }
 
 /**
- * Determine if the id is a valid id for a database object. That typically means the id cannot be 0, null, or negative.
- * @param integer $id expected otherwise implicitly cast to int.
- * @return boolean True if $id is considered valid in format.
+ * Determine if the id is a valid id for a database object: an integer greater than 0. Integer strings
+ * such as "42" are accepted because ids often arrive from request parameters or database results as strings.
+ * Null, booleans, floats, negative numbers, 0, and non-numeric strings (such as "1.5", "12abc", or "") are not
+ * valid. This does not validate if the id is assigned to an actual object.
+ * @param mixed $id Expected object id, an integer or a string of decimal digits.
+ * @return boolean True if the id is considered valid.
  */
 function isValidId($id) {
-    return $id !== null && $id > 0;
+    if (is_int($id)) {
+        return $id > 0;
+    }
+    if (is_string($id) && ctype_digit($id)) {
+        return filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
+    }
+    return false;
 }
 
 /** ✅
@@ -1926,29 +1954,28 @@ function MySQLDateToHumanDate ($mysqlDate) {
     return substr($mysqlDate, 5, 2) . '/' . substr($mysqlDate, 8, 2) . '/' . substr($mysqlDate, 0, 4);
 }
 
-/**
- * Convert a human readable date format mm/dd/yyyy to a MySQL date format of YYYY-mm-dd.
- * It also tries to deal with mm/dd/yy, I'm not sure how useful that is anymore (it was back in 1999 when we wrote this).
+/** ✅
+ * Convert a human readable date format mm/dd/yyyy to a MySQL date format of YYYY-mm-dd 00:00:00.
+ * Month and day may be one or two digits. One and two digit years are also accepted: 0-75 are taken to be
+ * 2000-2075, and 76-99 are taken to be 1976-1999.
  * @todo: this needs to be locale aware.
- * @param string $humanDate A date string in the form mm/dd/yyy.
- * @return string A MySQL date in the form YYY-MM-DD.
+ * @param string $humanDate A date string in the form mm/dd/yyyy.
+ * @return string|null A MySQL date in the form YYYY-mm-dd 00:00:00, or null if $humanDate is not a valid date.
  */
 function HumanDateToMySQLDate ($humanDate) {
-    $dateParts = explode('/', $humanDate, 3);
-    if (strlen($dateParts[0]) < 2) {
-        $dateParts[0] = '0' . $dateParts[0];
+    if ( ! is_string($humanDate) || ! preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{1,2})$/D', $humanDate, $dateParts)) {
+        return null;
     }
-    if (strlen($dateParts[1]) < 2) {
-        $dateParts[1] = '0' . $dateParts[1];
+    $month = (int) $dateParts[1];
+    $day = (int) $dateParts[2];
+    $year = (int) $dateParts[3];
+    if (strlen($dateParts[3]) < 3) { // we are having Y2K issues
+        $year += $year < 76 ? 2000 : 1900;
     }
-    if (strlen($dateParts[2]) < 3) {
-        if ((int) $dateParts[2] < 76) { // we are having Y2K issues
-            $dateParts[2] = '20' . $dateParts[2];
-        } else {
-            $dateParts[2] = '19' . $dateParts[2];
-        }
+    if ( ! checkdate($month, $day, $year)) {
+        return null;
     }
-    return $dateParts[2] . '-' . $dateParts[0] . '-' . $dateParts[1] . ' 00:00:00';
+    return sprintf('%04d-%02d-%02d 00:00:00', $year, $month, $day);
 }
 
 /** ✅
@@ -1979,13 +2006,17 @@ function isValidMySQLDateTime($datetime) {
     return $d && $d->format($format) === $datetime;
 }
 
-/**
- * Determine if the color value is considered a dark color.
- * @param string $htmlHexColorValue An HTML color value such as #445566 or just 445566.
+/** ✅
+ * Determine if the color value is considered a dark color. Any alpha value is ignored.
+ * @param string $htmlHexColorValue An HTML color value such as #445566 or just 445566, or the short form #456 or 456.
  * @return boolean True if the color value is considered dark.
  */
 function isDarkColor ($htmlHexColorValue) {
     $htmlHexColorValue = str_replace('#', '', $htmlHexColorValue);
+    $length = strlen($htmlHexColorValue);
+    if ($length == 3 || $length == 4) { // short form, double each digit
+        $htmlHexColorValue = preg_replace('/(.)/', '$1$1', $htmlHexColorValue);
+    }
     return (((hexdec(substr($htmlHexColorValue, 0, 2)) * 299) + (hexdec(substr($htmlHexColorValue, 2, 2)) * 587) + (hexdec(substr($htmlHexColorValue, 4, 2)) * 114)) / 1000 >= 128) ? false : true;
 }
 
@@ -2005,18 +2036,24 @@ function hexToRgb($hex, $alpha = 1.0) {
     return $rgb;
 }
 
-/**
- * Convert an RGB color array into it HTML hex string equivalent.
- * @param array $rgb A key/value array.
+/** ✅
+ * Convert an RGB color array into its HTML hex string equivalent. Color values are limited to the range 0-255.
+ * @param array $rgb A key/value array with keys r, g, b, or an indexed array in the order r, g, b.
  * @return string A hex color value string.
  */
 function rgbToHex($rgb) {
     if (isset($rgb['r']) && isset($rgb['g']) && isset($rgb['b'])) {
-        return sprintf("#%02x%02x%02x", $rgb['r'], $rgb['g'], $rgb['b']);
+        $colors = [$rgb['r'], $rgb['g'], $rgb['b']];
     } elseif (is_array($rgb) && count($rgb) > 2) {
-        return sprintf("#%02x%02x%02x", $rgb[0], $rgb[1], $rgb[2]);
+        $colors = [$rgb[0], $rgb[1], $rgb[2]];
+    } else {
+        return '#000000';
     }
-    return '#000000';
+    $hex = '#';
+    foreach ($colors as $color) {
+        $hex .= sprintf('%02x', max(0, min(255, (int) $color)));
+    }
+    return $hex;
 }
 
 /** ✅

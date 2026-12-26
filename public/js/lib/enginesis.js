@@ -7,11 +7,11 @@
  *  to converse with the server, and provides an overridable callback function to get the server response.
  *  This is also only intended to be a browser-based client library and expects a window object
  *  to be available.
- * @exports enginesis
+ * @exports Enginesis
  **/
 
-const enginesis = {
-    VERSION: "2.12.7",
+const _enginesis = {
+    VERSION: "2.13.4",
     debugging: true,
     disabled: false, // use this flag to turn off communicating with the server
     isOnline: true,  // flag to determine if we are currently able to reach Enginesis servers
@@ -74,7 +74,7 @@ const enginesis = {
         bsky:     15
     }
 };
-let enginesisContext = null;
+let _enginesisContext = null;
 
 /**
  * Internal logging function. All logging should call this function to abstract and control the interface.
@@ -82,11 +82,11 @@ let enginesisContext = null;
  * @param {integer} level Message is sent to log only if this level is turned on.
  */
 function debugLog(message, level) {
-    if (enginesis.debugging) {
+    if (_enginesis.debugging) {
         if (level == null) {
             level = 15;
         }
-        if ((enginesis.errorLevel & level) > 0) {
+        if ((_enginesis.errorLevel & level) > 0) {
             // only show this message if the error level is on for the level we are watching
             console.log(message);
         }
@@ -105,7 +105,7 @@ function debugLog(message, level) {
  * @returns {boolean} true if we think we are in a good state, otherwise false.
  */
 function isValidOperationalState() {
-    return enginesis.siteId > 0 && enginesis.developerKey.length > 0 && enginesis.siteResources.serviceURL.length > 0;
+    return _enginesis.siteId > 0 && _enginesis.developerKey.length > 0 && _enginesis.siteResources.serviceURL.length > 0;
 }
 
 /**
@@ -300,14 +300,22 @@ function resultIsExpiredToken(enginesisResult) {
 function refreshTokenAndReissueRequest(enginesisResult) {
     return new Promise(function(resolve) {
         if (_getRefreshToken() !== null) {
-            enginesisContext.sessionRefresh(_getRefreshToken(), null)
-            .then(function(sessionRefreshResult) {
-                // Reissue original request
-                const serviceName = enginesisResult.results.passthru.fn;
-                const parameters = enginesisResult.results.passthru;
-                sendRequest(serviceName, parameters, null)
-                .then(function(reissueResult) {
-                    resolve(reissueResult);
+            _enginesisContext.sessionRefresh(_getRefreshToken(), null)
+                .then(function(sessionRefreshResult) {
+                    // Reissue original request
+                    const serviceName = enginesisResult.results.passthru.fn;
+                    const parameters = enginesisResult.results.passthru;
+                    sendRequest(serviceName, parameters, null)
+                        .then(function(reissueResult) {
+                            resolve(reissueResult);
+                        }, function(enginesisError) {
+                            debugLog("refreshTokenAndReissueRequest refresh error " + enginesisError.toString());
+                            resolve(enginesisResult);
+                        })
+                        .catch(function(exception) {
+                            debugLog("refreshTokenAndReissueRequest refresh exception " + exception.toString());
+                            resolve(enginesisResult);
+                        });
                 }, function(enginesisError) {
                     debugLog("refreshTokenAndReissueRequest refresh error " + enginesisError.toString());
                     resolve(enginesisResult);
@@ -316,14 +324,6 @@ function refreshTokenAndReissueRequest(enginesisResult) {
                     debugLog("refreshTokenAndReissueRequest refresh exception " + exception.toString());
                     resolve(enginesisResult);
                 });
-            }, function(enginesisError) {
-                debugLog("refreshTokenAndReissueRequest refresh error " + enginesisError.toString());
-                resolve(enginesisResult);
-            })
-            .catch(function(exception) {
-                debugLog("refreshTokenAndReissueRequest refresh exception " + exception.toString());
-                resolve(enginesisResult);
-            });
         } else {
             // We cannot refresh the token so respond with the original error.
             resolve(enginesisResult);
@@ -392,11 +392,11 @@ function serviceRequestComplete (stateSequenceNumber, enginesisResponseData, ove
         debugLog("Enginesis requestComplete exception " + JSON.stringify(enginesisResponseObject));
     }
     enginesisResponseObject.fn = enginesisResponseObject.results.passthru.fn;
-    enginesis.lastResponse = enginesisResponseObject;
+    _enginesis.lastResponse = enginesisResponseObject;
     if (typeof overRideCallBackFunction == "function") {
         overRideCallBackFunction(enginesisResponseObject);
-    } else if (typeof enginesis.callBackFunction == "function") {
-        enginesis.callBackFunction(enginesisResponseObject);
+    } else if (typeof _enginesis.callBackFunction == "function") {
+        _enginesis.callBackFunction(enginesisResponseObject);
     }
 }
 
@@ -415,9 +415,9 @@ function preprocessEnginesisResult(enginesisResult) {
         // Handle an expired token here, issue a SessionRefresh, and then re-issue the original request
         if (resultIsExpiredToken(enginesisResult)) {
             refreshTokenAndReissueRequest(enginesisResult)
-            .then(function(reissueResult) {
-                resolve(reissueResult);
-            });
+                .then(function(reissueResult) {
+                    resolve(reissueResult);
+                });
         } else if (resultIsSuccess(enginesisResult) && serviceEndPoint) {
             // @todo: find a better place to define this dispatch table
             const dispatchTable = {
@@ -597,12 +597,12 @@ function refreshSessionInfo(enginesisResult) {
  */
 function updateGameInfo(enginesisResult) {
     if (enginesisResult.results.result.row) {
-        enginesis.gameInfo = enginesisResult.results.result.row;
+        _enginesis.gameInfo = enginesisResult.results.result.row;
     } else {
-        enginesis.gameInfo = enginesisResult.results.result[0];
+        _enginesis.gameInfo = enginesisResult.results.result[0];
     }
-    if (coerceBoolean(enginesis.gameInfo.is_favorite)) {
-        enginesis.favoriteGames.add(parseInt(enginesis.gameInfo.game_id, 10));
+    if (coerceBoolean(_enginesis.gameInfo.is_favorite)) {
+        _enginesis.favoriteGames.add(parseInt(_enginesis.gameInfo.game_id, 10));
     }
 }
 
@@ -613,9 +613,9 @@ function updateGameInfo(enginesisResult) {
  */
 function updateFavoriteGames(enginesisResult) {
     const serverFavoriteGamesList = enginesisResult.results.result;
-    enginesis.favoriteGames.clear();
+    _enginesis.favoriteGames.clear();
     for (let i = 0; i < serverFavoriteGamesList.length; i += 1) {
-        enginesis.favoriteGames.add(parseInt(serverFavoriteGamesList[i].game_id, 10));
+        _enginesis.favoriteGames.add(parseInt(serverFavoriteGamesList[i].game_id, 10));
     }
 }
 
@@ -640,43 +640,43 @@ function updateGameSessionInfo(enginesisResult) {
         if (sessionInfo.authToken || sessionInfo.authtok) {
             saveUserSessionInfo(sessionInfo, true);
         } else {
-            enginesis.sessionId = sessionInfo.session_id;
-            enginesis.sessionExpires = newSessionExpireTime();
-            if (sessionInfo.site_mark && sessionInfo.site_mark != enginesis.anonymousUser.userId) {
-                enginesis.anonymousUser.userId = sessionInfo.site_mark;
+            _enginesis.sessionId = sessionInfo.session_id;
+            _enginesis.sessionExpires = newSessionExpireTime();
+            if (sessionInfo.site_mark && sessionInfo.site_mark != _enginesis.anonymousUser.userId) {
+                _enginesis.anonymousUser.userId = sessionInfo.site_mark;
                 anonymousUserSave();
             }
         }
-        if (coerceBoolean(sessionInfo.tokenExpired) && ! isEmpty(enginesis.refreshToken)) {
+        if (coerceBoolean(sessionInfo.tokenExpired) && ! isEmpty(_enginesis.refreshToken)) {
             // When the server says the token is expired and we have a refresh token, we can request a fresh auth token.
-            enginesisContext.sessionRefresh(enginesis.refreshToken, null);
+            _enginesisContext.sessionRefresh(_enginesis.refreshToken, null);
         }
     }
-    enginesis.siteResources.baseURL = sessionInfo.siteBaseUrl || "";
-    enginesis.siteResources.profileURL = sessionInfo.profileUrl || "";
-    enginesis.siteResources.loginURL = sessionInfo.loginUrl || "";
-    enginesis.siteResources.registerURL = sessionInfo.registerUrl || "";
-    enginesis.siteResources.forgotPasswordURL = sessionInfo.forgotPasswordUrl || "";
-    enginesis.siteResources.playURL = sessionInfo.playUrl || "";
-    enginesis.siteResources.privacyURL = sessionInfo.privacyUrl || "";
-    enginesis.siteResources.termsURL = sessionInfo.termsUrl || "";
+    _enginesis.siteResources.baseURL = sessionInfo.siteBaseUrl || "";
+    _enginesis.siteResources.profileURL = sessionInfo.profileUrl || "";
+    _enginesis.siteResources.loginURL = sessionInfo.loginUrl || "";
+    _enginesis.siteResources.registerURL = sessionInfo.registerUrl || "";
+    _enginesis.siteResources.forgotPasswordURL = sessionInfo.forgotPasswordUrl || "";
+    _enginesis.siteResources.playURL = sessionInfo.playUrl || "";
+    _enginesis.siteResources.privacyURL = sessionInfo.privacyUrl || "";
+    _enginesis.siteResources.termsURL = sessionInfo.termsUrl || "";
 }
 
 /**
  * Initialize all user session related data to a known initial state.
  */
 function initializeLocalSessionInfo() {
-    enginesis.loggedInUserInfo = {};
+    _enginesis.loggedInUserInfo = {};
 
     // Clear the session and user info
-    enginesis.networkId = 1;
-    enginesis.sessionId = null;
-    enginesis.sessionExpires = null;
-    enginesis.authToken = null;
-    enginesis.authTokenWasValidated = false;
-    enginesis.authTokenExpires = null;
-    enginesis.refreshToken = null;
-    enginesis.refreshTokenExpires = null;
+    _enginesis.networkId = 1;
+    _enginesis.sessionId = null;
+    _enginesis.sessionExpires = null;
+    _enginesis.authToken = null;
+    _enginesis.authTokenWasValidated = false;
+    _enginesis.authTokenExpires = null;
+    _enginesis.refreshToken = null;
+    _enginesis.refreshTokenExpires = null;
 }
 
 /**
@@ -699,9 +699,9 @@ function updateLoggedInUserInfo(enginesisResult) {
         _saveRefreshToken(userInfo.refresh_token);
 
         // Move server authorized user data into the local cache
-        enginesis.loggedInUserInfo = userInfo;
-        enginesis.isUserLoggedIn = Math.floor(userInfo.user_id) > 0;
-        enginesis.networkId = userInfo.network_id;
+        _enginesis.loggedInUserInfo = userInfo;
+        _enginesis.isUserLoggedIn = Math.floor(userInfo.user_id) > 0;
+        _enginesis.networkId = userInfo.network_id;
         updated = saveUserSessionInfo(userInfo, false);
     }
     return updated;
@@ -715,6 +715,12 @@ function clearLoggedInUserInfo(enginesisResult) {
     if (enginesisResult && enginesisResult.results && enginesisResult.results.result) {
         initializeLocalSessionInfo();
         clearUserSessionInfo();
+        // remove authtok from query string so we don't keep sending it to the server
+        if (typeof window !== "undefined" && typeof window.location !== "undefined") {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("authtok");
+            window.history.replaceState({}, document.title, url.toString());
+        }
     }
 }
 
@@ -735,24 +741,24 @@ function sessionDayStamp() {
  * @returns {Object} A userInfo object.
  */
 function coerceUserInfoFromUserInfo(userUserInfo) {
-    const loggedInUserInfo = enginesis.loggedInUserInfo || {};
+    const loggedInUserInfo = _enginesis.loggedInUserInfo || {};
     const userInfo = userUserInfo || {};
     const coercedUserInfo = {
-        siteId: enginesis.siteId,
+        siteId: _enginesis.siteId,
         userId: coerceNotNull(userInfo.userId, userInfo.user_id, loggedInUserInfo.user_id, 0),
         userName: coerceNotEmpty(userInfo.userName, userInfo.user_name, loggedInUserInfo.user_name, ""),
         accessLevel: coerceNotNull(userInfo.accessLevel, userInfo.access_level, loggedInUserInfo.access_level, 10),
         siteUserId: coerceNotEmpty(userInfo.siteUserId, userInfo.site_user_id, loggedInUserInfo.site_user_id, ""),
         networkId: coerceNotNull(userInfo.networkId, userInfo.network_id, loggedInUserInfo.network_id, 1),
-        gameId: userInfo.gameId || enginesis.gameId,
+        gameId: userInfo.gameId || _enginesis.gameId,
         dayStamp: userInfo.dayStamp || sessionDayStamp(),
         siteMark: 0
     };
     if (coercedUserInfo.userId == 0) {
         // Use the site mark only if we do not have a user id
         if (isNull(userInfo.siteMark)) {
-            if (enginesis.anonymousUser) {
-                coercedUserInfo.siteMark = enginesis.anonymousUser.userId;
+            if (_enginesis.anonymousUser) {
+                coercedUserInfo.siteMark = _enginesis.anonymousUser.userId;
             }
         } else {
             coercedUserInfo.siteMark = userInfo.siteMark;
@@ -773,7 +779,7 @@ function coerceUserInfoFromUserInfo(userUserInfo) {
  */
 function sessionMakeHash(sessionUserInfo) {
     const userInfo = coerceUserInfoFromUserInfo(sessionUserInfo);
-    return md5(`s=${userInfo.siteId}&u=${userInfo.userId}&d=${userInfo.dayStamp}&n=${userInfo.userName}&g=${userInfo.gameId}&i=${userInfo.siteUserId}&w=${userInfo.networkId}&l=${userInfo.accessLevel}&m=${userInfo.siteMark}&k=${enginesis.developerKey}`);
+    return md5(`s=${userInfo.siteId}&u=${userInfo.userId}&d=${userInfo.dayStamp}&n=${userInfo.userName}&g=${userInfo.gameId}&i=${userInfo.siteUserId}&w=${userInfo.networkId}&l=${userInfo.accessLevel}&m=${userInfo.siteMark}&k=${_enginesis.developerKey}`);
 }
 
 /**
@@ -798,15 +804,15 @@ function sessionVerifyHash(hashFromServer, userInfo) {
         if (isVerified) {
             // game session is good but the user must refresh their authentication
             // debugLog("sessionVerifyHash Session expired but we think we can refresh it.");
-            enginesisContext.sessionRefresh(_getRefreshToken(), null)
-            .then(function(enginesisResult) {
-                debugLog("sessionVerifyHash users authentication has been refreshed. " + enginesisResult.toString());
-            }, function(enginesisError) {
-                debugLog("sessionVerifyHash refresh error " + enginesisError.toString());
-            })
-            .catch(function(exception) {
-                debugLog("sessionVerifyHash refresh exception " + exception.toString());
-            });
+            _enginesisContext.sessionRefresh(_getRefreshToken(), null)
+                .then(function(enginesisResult) {
+                    debugLog("sessionVerifyHash users authentication has been refreshed. " + enginesisResult.toString());
+                }, function(enginesisError) {
+                    debugLog("sessionVerifyHash refresh error " + enginesisError.toString());
+                })
+                .catch(function(exception) {
+                    debugLog("sessionVerifyHash refresh exception " + exception.toString());
+                });
         }
     }
     if ( ! isVerified) {
@@ -826,16 +832,16 @@ function sessionVerifyHash(hashFromServer, userInfo) {
  */
 function callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesisCallBackFunction) {
     preprocessEnginesisResult(enginesisResult)
-    .then(function(updatedEnginesisResult) {
-        if (overRideCallBackFunction != null) {
-            overRideCallBackFunction(updatedEnginesisResult);
-        } else if (enginesisCallBackFunction != null) {
-            enginesisCallBackFunction(updatedEnginesisResult);
-        }
-        if (resolve != null) {
-            resolve(updatedEnginesisResult);
-        }
-    });
+        .then(function(updatedEnginesisResult) {
+            if (overRideCallBackFunction != null) {
+                overRideCallBackFunction(updatedEnginesisResult);
+            } else if (enginesisCallBackFunction != null) {
+                enginesisCallBackFunction(updatedEnginesisResult);
+            }
+            if (resolve != null) {
+                resolve(updatedEnginesisResult);
+            }
+        });
 }
 
 /**
@@ -845,7 +851,7 @@ function callbackPriority(enginesisResult, resolve, overRideCallBackFunction, en
  * @returns {integer} The number of entries removed. 0 if no matching entry.
  */
 function removeFromServiceQueue(stateSequenceNumber) {
-    let serviceQueue = enginesis.serviceQueue;
+    let serviceQueue = _enginesis.serviceQueue;
     let removed = 0;
     if (serviceQueue != null && serviceQueue.length > 0) {
         serviceQueue = serviceQueue.filter(function(item) {
@@ -856,10 +862,10 @@ function removeFromServiceQueue(stateSequenceNumber) {
             }
             return ! match;
         });
-        enginesis.serviceQueue = serviceQueue;
+        _enginesis.serviceQueue = serviceQueue;
     }
-    if (enginesis.serviceQueueRestored > 0 && removed > 0) {
-        enginesis.serviceQueueRestored -= removed;
+    if (_enginesis.serviceQueueRestored > 0 && removed > 0) {
+        _enginesis.serviceQueueRestored -= removed;
         saveServiceQueue();
     }
     return removed;
@@ -871,7 +877,7 @@ function removeFromServiceQueue(stateSequenceNumber) {
  * @returns {boolean} True if successfully saved.
  */
 function saveServiceQueue() {
-    saveObjectWithKey(enginesis.serviceQueueSaveKey, enginesis.serviceQueue);
+    saveObjectWithKey(_enginesis.serviceQueueSaveKey, _enginesis.serviceQueue);
     return true;
 }
 
@@ -882,17 +888,17 @@ function saveServiceQueue() {
  * @returns {boolean} True if there are items on the queue to be processed.
  */
 function restoreServiceQueue() {
-    let serviceQueue = loadObjectWithKey(enginesis.serviceQueueSaveKey);
+    let serviceQueue = loadObjectWithKey(_enginesis.serviceQueueSaveKey);
     if (serviceQueue == null) {
         serviceQueue = [];
-        enginesis.serviceQueueRestored = 0;
+        _enginesis.serviceQueueRestored = 0;
     } else {
-        saveObjectWithKey(enginesis.serviceQueueSaveKey, []);
-        enginesis.serviceQueueRestored = enginesis.serviceQueue.length;
+        saveObjectWithKey(_enginesis.serviceQueueSaveKey, []);
+        _enginesis.serviceQueueRestored = _enginesis.serviceQueue.length;
     }
-    enginesis.serviceQueue = serviceQueue;
+    _enginesis.serviceQueue = serviceQueue;
     resetServiceQueue();
-    return enginesis.serviceQueueRestored > 0;
+    return _enginesis.serviceQueueRestored > 0;
 }
 
 /**
@@ -900,7 +906,7 @@ function restoreServiceQueue() {
  * @returns {Array} A reference to the queue.
  */
 function resetServiceQueue() {
-    const serviceQueue = enginesis.serviceQueue;
+    const serviceQueue = _enginesis.serviceQueue;
     if (serviceQueue != null && serviceQueue.length > 0) {
         for (let i = 0; i < serviceQueue.length; i += 1) {
             serviceQueue[i].state_status = 0;
@@ -919,18 +925,18 @@ function formatHTTPHeader(additionalHeaders) {
     const httpHeaders = Object.assign(
         {
             "Accept": "application/json",
-            "X-DeveloperKey": enginesis.developerKey
+            "X-DeveloperKey": _enginesis.developerKey
         },
         additionalHeaders);
-    if (enginesis.authTokenWasValidated) {
-        httpHeaders["Authentication"] = "Bearer " + enginesis.authToken;
+    if (_enginesis.authTokenWasValidated) {
+        httpHeaders["Authentication"] = "Bearer " + _enginesis.authToken;
     }
     return httpHeaders;
 }
 
 /**
  * Issue an HTTP request when running as a Node.js process.
- * `enginesis.nodeRequest` must be set separately with a compatible request module such as Axios.
+ * `_enginesis.nodeRequest` must be set separately with a compatible request module such as Axios.
  * @param {string} serviceName The Enginesis service to call.
  * @param {object} enginesisParameters Parameters required for the service, assumes this object was created or verified with serverParamObjectMake().
  * @param {function} overRideCallBackFunction Callback function to call when the request completes.
@@ -938,45 +944,45 @@ function formatHTTPHeader(additionalHeaders) {
  * @throws {Error} When a request module is not set.
  */
 function sendNodeRequest(serviceName, enginesisParameters, overRideCallBackFunction) {
-    if (enginesis.nodeRequest == null) {
+    if (_enginesis.nodeRequest == null) {
         if (typeof window !== "undefined" && typeof window.fetch !== "undefined") {
-            enginesis.nodeRequest = window.fetch;
+            _enginesis.nodeRequest = window.fetch;
         } else {
-            throw new Error("enginesis.nodeRequest is not set in the node.js environment");
+            throw new Error("_enginesis.nodeRequest is not set in the node.js environment");
         }
     }
-    enginesis.nodeRequest(enginesis.siteResources.serviceURL, {
+    _enginesis.nodeRequest(_enginesis.siteResources.serviceURL, {
         method: "POST",
         headers: formatHTTPHeader(),
         body: new URLSearchParams(enginesisParameters)
     })
-    .then(async function(response) {
-        if (response.status != 200) {
-            const errorMessage = "Service error " + response.status + " from " + enginesis.siteResources.serviceURL;
-            // @todo: we still need to determine if this is a server error or a network error
-            // if (setOffline()) {
-            //     errorMessage = "Enginesis network error encountered, assuming we're offline. " + enginesis.siteResources.serviceURL + " for " + serviceName + ": " + requestError.toString();
-            // } else {
-            //     errorMessage = "Enginesis is already offline, leaving this message on the queue.";
-            // }
-            // debugLog(errorMessage);
-            serviceRequestComplete(enginesisParameters.state_seq, forceErrorResponseString(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters), overRideCallBackFunction);
-        } else {
-            // depending on the response format type we should handle the response data
-            let responseData;
-            if (typeof enginesisParameters.response == "undefined" || enginesisParameters.response == "json") {
-                responseData = await response.json();
+        .then(async function(response) {
+            if (response.status != 200) {
+                const errorMessage = "Service error " + response.status + " from " + _enginesis.siteResources.serviceURL;
+                // @todo: we still need to determine if this is a server error or a network error
+                // if (setOffline()) {
+                //     errorMessage = "Enginesis network error encountered, assuming we're offline. " + _enginesis.siteResources.serviceURL + " for " + serviceName + ": " + requestError.toString();
+                // } else {
+                //     errorMessage = "Enginesis is already offline, leaving this message on the queue.";
+                // }
+                // debugLog(errorMessage);
+                serviceRequestComplete(enginesisParameters.state_seq, forceErrorResponseString(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters), overRideCallBackFunction);
             } else {
-                responseData = response.body;
+                // depending on the response format type we should handle the response data
+                let responseData;
+                if (typeof enginesisParameters.response == "undefined" || enginesisParameters.response == "json") {
+                    responseData = await response.json();
+                } else {
+                    responseData = response.body;
+                }
+                serviceRequestComplete(enginesisParameters.state_seq, responseData, overRideCallBackFunction);
             }
-            serviceRequestComplete(enginesisParameters.state_seq, responseData, overRideCallBackFunction);
-        }
-    })
-    .catch(function(requestError) {
-        const errorMessage = "Internal error posting to " + enginesis.siteResources.serviceURL + ": " + requestError.toString();
-        debugLog(errorMessage);
-        serviceRequestComplete(enginesisParameters.state_seq, forceErrorResponseString(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters), overRideCallBackFunction);
-    });
+        })
+        .catch(function(requestError) {
+            const errorMessage = "Internal error posting to " + _enginesis.siteResources.serviceURL + ": " + requestError.toString();
+            debugLog(errorMessage);
+            serviceRequestComplete(enginesisParameters.state_seq, forceErrorResponseString(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters), overRideCallBackFunction);
+        });
     return true;
 }
 
@@ -985,7 +991,7 @@ function sendNodeRequest(serviceName, enginesisParameters, overRideCallBackFunct
  * @returns {object} Item to be processed.
  */
 function getNextUnprocessedMessage() {
-    const serviceQueue = enginesis.serviceQueue;
+    const serviceQueue = _enginesis.serviceQueue;
     let unprocessedRequest = null;
 
     for (let i = 0; i < serviceQueue.length; i += 1) {
@@ -1005,19 +1011,19 @@ function getNextUnprocessedMessage() {
  * @param {function} reject A Promise reject function, or null if no context can be determined when the function completes.
  */
 function processNextMessage(resolve, reject) {
-    if (enginesis.isOnline && enginesis.serviceQueue.length > 0) {
+    if (_enginesis.isOnline && _enginesis.serviceQueue.length > 0) {
         const enginesisParameters = getNextUnprocessedMessage();
         if (enginesisParameters != null) {
             const serviceName = enginesisParameters.fn;
             const overRideCallBackFunction = enginesisParameters.overRideCallBackFunction;
             let errorMessage;
 
-            if (enginesis.isNodeBuild) {
+            if (_enginesis.isNodeBuild) {
                 sendNodeRequest(serviceName, enginesisParameters, function (enginesisResult) {
-                    callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+                    callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
                 });
             } else {
-                fetch(enginesis.siteResources.serviceURL, {
+                fetch(_enginesis.siteResources.serviceURL, {
                     method: "POST",
                     mode: "cors",
                     cache: "no-cache",
@@ -1025,64 +1031,64 @@ function processNextMessage(resolve, reject) {
                     headers: formatHTTPHeader(),
                     body: convertParamsToFormData(enginesisParameters)
                 })
-                .then(function (response) {
-                    removeFromServiceQueue(enginesisParameters.state_seq);
-                    if (response.status == 200) {
-                        response.json()
-                        .then(function (enginesisResult) {
-                            let errorMessage;
-                            if (enginesisResult == null) {
-                                // If Enginesis fails to return a valid object then the service must have failed, possible the response was not parsable JSON (e.g. error 500)
-                                debugLog("Enginesis service error for " + serviceName + ": " + response.text());
-                                errorMessage = "Enginesis service while contacting Enginesis at " + enginesis.serverHost + " for " + serviceName;
-                                enginesisResult = forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "SERVICE_ERROR", errorMessage, enginesisParameters);
-                            } else {
-                                enginesisResult.fn = serviceName;
-                            }
-                            callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
-                        })
-                        .catch(function (error) {
-                            const errorMessage = "Invalid response from Enginesis at " + enginesis.serverHost + " for " + serviceName + ": " + error.toString();
+                    .then(function (response) {
+                        removeFromServiceQueue(enginesisParameters.state_seq);
+                        if (response.status == 200) {
+                            response.json()
+                                .then(function (enginesisResult) {
+                                    let errorMessage;
+                                    if (enginesisResult == null) {
+                                        // If Enginesis fails to return a valid object then the service must have failed, possible the response was not parsable JSON (e.g. error 500)
+                                        debugLog("Enginesis service error for " + serviceName + ": " + response.text());
+                                        errorMessage = "Enginesis service while contacting Enginesis at " + _enginesis.serverHost + " for " + serviceName;
+                                        enginesisResult = forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "SERVICE_ERROR", errorMessage, enginesisParameters);
+                                    } else {
+                                        enginesisResult.fn = serviceName;
+                                    }
+                                    callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
+                                })
+                                .catch(function (error) {
+                                    const errorMessage = "Invalid response from Enginesis at " + _enginesis.serverHost + " for " + serviceName + ": " + error.toString();
+                                    const enginesisResult = forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "SERVICE_ERROR", errorMessage, enginesisParameters);
+                                    debugLog(errorMessage);
+                                    callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
+                                });
+                        } else {
+                            const errorMessage = "Network error " + response.status + " while contacting Enginesis at " + _enginesis.serverHost + " for " + serviceName;
                             const enginesisResult = forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "SERVICE_ERROR", errorMessage, enginesisParameters);
                             debugLog(errorMessage);
-                            callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
-                        });
-                    } else {
-                        const errorMessage = "Network error " + response.status + " while contacting Enginesis at " + enginesis.serverHost + " for " + serviceName;
-                        const enginesisResult = forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "SERVICE_ERROR", errorMessage, enginesisParameters);
+                            callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
+                        }
+                    }, function (error) {
+                        // @todo: If the error is no network, then set offline and queue this request
+                        if (setOffline()) {
+                            errorMessage = "Enginesis Network error encountered, assuming we're offline. " + _enginesis.serverHost + " for " + serviceName + ": " + error.toString();
+                        } else {
+                            errorMessage = "Enginesis is already offline, leaving this message on the queue.";
+                        }
                         debugLog(errorMessage);
-                        callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
-                    }
-                }, function (error) {
-                    // @todo: If the error is no network, then set offline and queue this request
-                    if (setOffline()) {
-                        errorMessage = "Enginesis Network error encountered, assuming we're offline. " + enginesis.serverHost + " for " + serviceName + ": " + error.toString();
-                    } else {
-                        errorMessage = "Enginesis is already offline, leaving this message on the queue.";
-                    }
-                    debugLog(errorMessage);
-                    callbackPriority(
-                        forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters),
-                        resolve,
-                        overRideCallBackFunction,
-                        enginesis.callBackFunction
-                    );
-                })
-                .catch(function (error) {
-                    // @todo: If the error is no network, then set offline and queue this request
-                    if (setOffline()) {
-                        errorMessage = "Enginesis Network error encountered, assuming we're offline. " + enginesis.serverHost + " for " + serviceName + ": " + error.toString();
-                    } else {
-                        errorMessage = "Enginesis is already offline, leaving this message on the queue.";
-                    }
-                    debugLog(errorMessage);
-                    callbackPriority(
-                        forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters),
-                        resolve,
-                        overRideCallBackFunction,
-                        enginesis.callBackFunction
-                    );
-                });
+                        callbackPriority(
+                            forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters),
+                            resolve,
+                            overRideCallBackFunction,
+                            _enginesis.callBackFunction
+                        );
+                    })
+                    .catch(function (error) {
+                        // @todo: If the error is no network, then set offline and queue this request
+                        if (setOffline()) {
+                            errorMessage = "Enginesis Network error encountered, assuming we're offline. " + _enginesis.serverHost + " for " + serviceName + ": " + error.toString();
+                        } else {
+                            errorMessage = "Enginesis is already offline, leaving this message on the queue.";
+                        }
+                        debugLog(errorMessage);
+                        callbackPriority(
+                            forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, enginesisParameters),
+                            resolve,
+                            overRideCallBackFunction,
+                            _enginesis.callBackFunction
+                        );
+                    });
             }
         } else {
             if (reject != null) {
@@ -1105,27 +1111,27 @@ function processNextMessage(resolve, reject) {
  */
 function sendRequest(serviceName, parameters, overRideCallBackFunction) {
     return new Promise(function(resolve, reject) {
-        if ( ! enginesis.disabled && isValidOperationalState()) {
+        if ( ! _enginesis.disabled && isValidOperationalState()) {
             const enginesisParameters = serverParamObjectMake(serviceName, parameters);
             enginesisParameters.overRideCallBackFunction = overRideCallBackFunction;
-            enginesis.serviceQueue.push(enginesisParameters);
-            if (enginesis.isOnline) {
+            _enginesis.serviceQueue.push(enginesisParameters);
+            if (_enginesis.isOnline) {
                 processNextMessage(resolve, reject);
             } else {
                 const errorMessage = "Enginesis is offline. Message " + serviceName + " will be processed when network connectivity is restored.";
                 const enginesisResult = forceErrorResponseObject(serviceName, enginesisParameters.state_seq, "OFFLINE", errorMessage, parameters);
                 saveServiceQueue();
                 debugLog(errorMessage);
-                callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+                callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
             }
         } else {
             let enginesisResult;
-            if (enginesis.disabled) {
+            if (_enginesis.disabled) {
                 enginesisResult = forceErrorResponseObject(serviceName, 0, "DISABLED", "Enginesis is disabled.", parameters);
             } else {
                 enginesisResult = forceErrorResponseObject(serviceName, 0, "VALIDATION_FAILED", "Enginesis internal state failed validation.", parameters);
             }
-            callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+            callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
         }
     });
 }
@@ -1145,7 +1151,7 @@ function sendRequest(serviceName, parameters, overRideCallBackFunction) {
 function immediateErrorResponse(serviceName, parameters, errorCode, errorMessage, overRideCallBackFunction) {
     return new Promise(function(resolve) {
         const enginesisResult = forceErrorResponseObject(serviceName, parameters.state_seq || 0, errorCode, errorMessage, parameters);
-        callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+        callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
     });
 }
 
@@ -1157,24 +1163,24 @@ function immediateErrorResponse(serviceName, parameters, errorCode, errorMessage
  * @returns {object} An object to be used in an Enginesis service request.
  */
 function serverParamObjectMake (serviceName, additionalParameters) {
-    enginesis.internalStateSeq += 1;
+    _enginesis.internalStateSeq += 1;
     // these are defaults that could be overridden with additionalParameters
     const serverParams = {
         fn: serviceName,
-        language_code: enginesis.languageCode,
-        site_id: enginesis.siteId,
-        state_seq: enginesis.internalStateSeq,
+        language_code: _enginesis.languageCode,
+        site_id: _enginesis.siteId,
+        state_seq: _enginesis.internalStateSeq,
         state_status: 0,
         response: "json"
     };
-    if (enginesis.loggedInUserInfo && enginesis.authTokenWasValidated && Math.floor(enginesis.loggedInUserInfo.user_id) != 0) {
-        serverParams.authtok = enginesis.authToken;
+    if (_enginesis.loggedInUserInfo && _enginesis.authTokenWasValidated && Math.floor(_enginesis.loggedInUserInfo.user_id) != 0) {
+        serverParams.authtok = _enginesis.authToken;
         if (serviceName == "SessionRefresh") {
-            serverParams.logged_in_user_id = enginesis.loggedInUserInfo.user_id;
+            serverParams.logged_in_user_id = _enginesis.loggedInUserInfo.user_id;
         }
     }
-    if (enginesis.gameId) {
-        serverParams.game_id = enginesis.gameId;
+    if (_enginesis.gameId) {
+        serverParams.game_id = _enginesis.gameId;
     }
     if (additionalParameters != null) {
         for (const key in additionalParameters) {
@@ -1246,14 +1252,14 @@ function forceErrorResponseObject(serviceName, sequenceNumber, errorCode, errorM
  */
 function convertParamsToFormData (parameterObject) {
     let formDataObject;
-    if (enginesis.isBrowserBuild) {
+    if (_enginesis.isBrowserBuild) {
         formDataObject = new FormData();
     } else {
         formDataObject = {};
     }
     for (const key in parameterObject) {
         if (parameterObject.hasOwnProperty(key) && typeof parameterObject[key] !== "function" && key != "overRideCallBackFunction") {
-            if (enginesis.isBrowserBuild) {
+            if (_enginesis.isBrowserBuild) {
                 formDataObject.append(key, parameterObject[key]);
             } else {
                 formDataObject[key] = parameterObject[key];
@@ -1269,13 +1275,13 @@ function convertParamsToFormData (parameterObject) {
  */
 function setOffline() {
     let fromOnlineToOffline;
-    if (enginesis.isOnline) {
+    if (_enginesis.isOnline) {
         saveServiceQueue();
         fromOnlineToOffline = true;
     } else {
         fromOnlineToOffline = false;
     }
-    enginesis.isOnline = false;
+    _enginesis.isOnline = false;
     return fromOnlineToOffline;
 }
 
@@ -1284,11 +1290,11 @@ function setOffline() {
  * @returns {Promise} Resolve is called once all items in the queue are complete, or we go back offline.
  */
 function restoreOnline() {
-    const wasOffline = ! enginesis.isOnline;
-    enginesis.isOnline = true;
+    const wasOffline = ! _enginesis.isOnline;
+    _enginesis.isOnline = true;
 
     function processNextIfQueueNotEmpty(resolve) {
-        if (enginesis.isOnline && enginesis.serviceQueue.length > 0) {
+        if (_enginesis.isOnline && _enginesis.serviceQueue.length > 0) {
             if (wasOffline) {
                 // @todo: we were offline but now we are back online, should we generate an event to alert the app?
             }
@@ -1316,12 +1322,12 @@ function restoreOnline() {
  * is a special case for when we are running in Node with Jest.
  */
 function setProtocolFromCurrentLocation () {
-    if (enginesis.isBrowserBuild && ! enginesis.isNodeBuild) {
-        enginesis.useHTTPS = window.location.protocol == "https:";
+    if (_enginesis.isBrowserBuild && ! _enginesis.isNodeBuild) {
+        _enginesis.useHTTPS = window.location.protocol == "https:";
     } else {
-        enginesis.useHTTPS = true;
+        _enginesis.useHTTPS = true;
     }
-    return enginesis.useHTTPS;
+    return _enginesis.useHTTPS;
 }
 
 /**
@@ -1329,7 +1335,7 @@ function setProtocolFromCurrentLocation () {
  * @returns {string}
  */
 function getProtocol() {
-    return enginesis.useHTTPS ? "https://" : "http://";
+    return _enginesis.useHTTPS ? "https://" : "http://";
 }
 
 /**
@@ -1339,7 +1345,7 @@ function getProtocol() {
  * @return {string} A top-level domain, like enginesis.com.
  */
 function serverTail(requestedDomain) {
-    let domain = requestedDomain ? requestedDomain : enginesis.serverHost;
+    let domain = requestedDomain ? requestedDomain : _enginesis.serverHost;
     let slashPos = domain.indexOf("://");
     if (slashPos >= 0) {
         domain = domain.substring(slashPos + 3);
@@ -1362,78 +1368,78 @@ function serverTail(requestedDomain) {
  * @returns {string} The server stage that was set.
  */
 function qualifyAndSetServerStage (newServerStage) {
-    const currentHost = enginesis.isBrowserBuild ? window.location.host : "enginesis-l.com"; // @todo: How to get host in NodeJS?
+    const currentHost = _enginesis.isBrowserBuild ? window.location.host : "enginesis-l.com"; // @todo: How to get host in NodeJS?
     let isLocalhost = false;
     let regMatch;
-    enginesis.serverHost = null;
+    _enginesis.serverHost = null;
 
     if (newServerStage === undefined || newServerStage === null) {
         // if a stage is not request then match the current stage
         newServerStage = "*";
     }
     switch (newServerStage) {
-    case "":
-    case "-l":
-    case "-d":
-    case "-q":
-    case "-x":
-        // use the stage requested
-        enginesis.serverStage = newServerStage;
-        break;
-    case "*":
-        // match the stage matching current host
-        if (currentHost.substring(0, 9) == "localhost") {
-            newServerStage = "-l";
-            isLocalhost = true;
-        } else {
-            regMatch = /-[ldqx]\./.exec(currentHost);
+        case "":
+        case "-l":
+        case "-d":
+        case "-q":
+        case "-x":
+            // use the stage requested
+            _enginesis.serverStage = newServerStage;
+            break;
+        case "*":
+            // match the stage matching current host
+            if (currentHost.substring(0, 9) == "localhost") {
+                newServerStage = "-l";
+                isLocalhost = true;
+            } else {
+                regMatch = /-[ldqx]\./.exec(currentHost);
+                if (regMatch != null && regMatch.index > 0) {
+                    newServerStage = currentHost.substring(regMatch.index, regMatch.index + 2);
+                } else {
+                    // anything we do not expect goes to the live instance
+                    newServerStage = "";
+                }
+            }
+            _enginesis.serverStage = newServerStage;
+            break;
+        default:
+            // if it was not a stage match assume it is a full host name, find the stage in it if it exists
+            regMatch = /-[ldqx]\./.exec(newServerStage);
             if (regMatch != null && regMatch.index > 0) {
-                newServerStage = currentHost.substring(regMatch.index, regMatch.index + 2);
+                _enginesis.serverStage = newServerStage.substring(regMatch.index, regMatch.index + 2);
             } else {
                 // anything we do not expect goes to the live instance
-                newServerStage = "";
+                _enginesis.serverStage = "";
             }
-        }
-        enginesis.serverStage = newServerStage;
-        break;
-    default:
-        // if it was not a stage match assume it is a full host name, find the stage in it if it exists
-        regMatch = /-[ldqx]\./.exec(newServerStage);
-        if (regMatch != null && regMatch.index > 0) {
-            enginesis.serverStage = newServerStage.substring(regMatch.index, regMatch.index + 2);
-        } else {
-            // anything we do not expect goes to the live instance
-            enginesis.serverStage = "";
-        }
-        // use the domain requested
-        enginesis.serverHost = newServerStage;
-        break;
+            // use the domain requested
+            _enginesis.serverHost = newServerStage;
+            break;
     }
-    if (enginesis.serverHost === null) {
-        // convert www.host.tld into enginesis.host.tld
+    if (_enginesis.serverHost === null) {
+        // convert www.host.tld into _enginesis.host.tld
         const service = "enginesis";
         const domainParts = currentHost.split(".");
         const numberOfParts = domainParts.length;
         if (numberOfParts > 1) {
             const host = domainParts[numberOfParts - 2].replace(/-[ldqx]$/, "");
             if (host != service) {
-                enginesis.serverHost = service + ".";
+                _enginesis.serverHost = service + ".";
             } else {
-                enginesis.serverHost = "";
+                _enginesis.serverHost = "";
             }
-            enginesis.serverHost += host
-                + enginesis.serverStage
+            _enginesis.serverHost += host
+                + _enginesis.serverStage
                 + "." + domainParts[numberOfParts - 1];
         } else if (isLocalhost) {
-            enginesis.serverHost = "enginesis-l.com";
+            _enginesis.serverHost = "enginesis-l.com";
         } else {
-            enginesis.serverHost = currentHost;
+            _enginesis.serverHost = currentHost;
         }
     }
-    enginesis.siteResources.serviceURL = getProtocol() + enginesis.serverHost + "/index.php";
-    enginesis.siteResources.avatarImageURL = getProtocol() + enginesis.serverHost + "/avatar/index.php";
-    enginesis.siteResources.assetUploadURL = getProtocol() + enginesis.serverHost + "/procs/asset.php";
-    return enginesis.serverStage;
+    _enginesis.siteResources.serviceURL = getProtocol() + _enginesis.serverHost + "/index.php";
+    _enginesis.siteResources.avatarImageURL = getProtocol() + _enginesis.serverHost + "/avatar/index.php";
+    _enginesis.siteResources.assetUploadURL = getProtocol() + _enginesis.serverHost + "/procs/asset.php";
+    return _enginesis.serverStage;
 }
 
 /**
@@ -1442,7 +1448,7 @@ function qualifyAndSetServerStage (newServerStage) {
  */
 function touchDevice () {
     let isTouch = false;
-    if (enginesis.isBrowserBuild) {
+    if (_enginesis.isBrowserBuild) {
         if ("ontouchstart" in window) {
             isTouch = true;
         } else if (window.DocumentTouch && document instanceof DocumentTouch) {
@@ -1456,16 +1462,16 @@ function touchDevice () {
  * Cache settings regarding the current platform we are running on.
  */
 function setPlatform () {
-    if (enginesis.isBrowserBuild) {
-        enginesis.platform = "browser";
-        enginesis.locale = navigator.language;
-        enginesis.isNativeBuild = window.location.protocol == "file:";
-        enginesis.isTouchDeviceFlag = touchDevice();
+    if (_enginesis.isBrowserBuild) {
+        _enginesis.platform = "browser";
+        _enginesis.locale = navigator.language;
+        _enginesis.isNativeBuild = window.location.protocol == "file:";
+        _enginesis.isTouchDeviceFlag = touchDevice();
     } else {
-        enginesis.platform = "nodejs";
-        enginesis.locale = "en";
-        enginesis.isNativeBuild = true;
-        enginesis.isTouchDeviceFlag = false;
+        _enginesis.platform = "nodejs";
+        _enginesis.locale = "en";
+        _enginesis.isNativeBuild = true;
+        _enginesis.isTouchDeviceFlag = false;
     }
 }
 
@@ -1499,7 +1505,7 @@ function queryStringToObject (urlParameterString) {
         return decodeURIComponent(s.replace(/\+/g, " "));
     }
 
-    if ( ! urlParameterString && enginesis.isBrowserBuild) {
+    if ( ! urlParameterString && _enginesis.isBrowserBuild) {
         queryString = window.location.search.substring(1);
     } else {
         if (urlParameterString) {
@@ -1557,7 +1563,7 @@ function cookieSet (key, value, expiration, path, domain, isSecure) {
     let cookieData;
 
     if ( ! domain) {
-        domain = sessionCookieDomain(enginesis.serverHost);
+        domain = sessionCookieDomain(_enginesis.serverHost);
     }
     if ( ! key || /^(?:expires|max\-age|path|domain|secure)$/i.test(key)) {
         // This is an invalid cookie key.
@@ -1578,18 +1584,18 @@ function cookieSet (key, value, expiration, path, domain, isSecure) {
         }
         if (expiration) {
             switch (expiration.constructor) {
-            case Number:
-                expires = expiration === Infinity ? neverExpires : "; max-age=" + expiration;
-                break;
-            case String:
-                expires = "expires=" + expiration;
-                break;
-            case Date:
-                expires = "expires=" + expiration.toUTCString();
-                break;
-            default:
-                expires = neverExpires;
-                break;
+                case Number:
+                    expires = expiration === Infinity ? neverExpires : "; max-age=" + expiration;
+                    break;
+                case String:
+                    expires = "expires=" + expiration;
+                    break;
+                case Date:
+                    expires = "expires=" + expiration.toUTCString();
+                    break;
+                default:
+                    expires = neverExpires;
+                    break;
             }
         } else {
             expires = neverExpires;
@@ -1613,7 +1619,7 @@ function cookieSet (key, value, expiration, path, domain, isSecure) {
  * Get info about the current logged in user, if there is one, from authtok parameter or cookie.
  * The authentication token can be provided to the game via query string (authtok=xxx) or
  * stored in a HTTP session cookie. The priority logic is:
- *   1. use authToken provided as a parameter to `enginesis.init()`
+ *   1. use authToken provided as a parameter to `Enginesis.init()`
  *   2. else, use authtok provided as a query to the current page
  *   3. else, use authToken saved in enginesis session cookie
  * @param {string} authToken can be specified if one is being passed around, but it still requires validation.
@@ -1626,18 +1632,18 @@ function restoreUserFromAuthToken (authToken) {
     if (isEmpty(authToken)) {
         // if a token was not provided, try to find it in a cache in the following order:
         // 1. from server-supplied cookie
-        // 2. from query string parameter
-        // 3. in local storage from prior session
-        authToken = cookieGet(enginesis.SESSION_COOKIE);
+        // 2. in local storage from prior session
+        // 3. from query string parameter
+        authToken = cookieGet(_enginesis.SESSION_COOKIE);
         if (isEmpty(authToken)) {
-            const queryParameters = queryStringToObject();
-            if (queryParameters.authtok !== undefined) {
-                authToken = queryParameters.authtok;
+            loggedInUserInfo = loadObjectWithKey(_enginesis.SESSION_USERINFO);
+            if (loggedInUserInfo != null && loggedInUserInfo.authToken) {
+                authToken = loggedInUserInfo.authToken;
             }
             if (isEmpty(authToken)) {
-                loggedInUserInfo = loadObjectWithKey(enginesis.SESSION_USERINFO);
-                if (loggedInUserInfo != null && loggedInUserInfo.authToken) {
-                    authToken = loggedInUserInfo.authToken;
+                const queryParameters = queryStringToObject();
+                if (queryParameters.authtok !== undefined) {
+                    authToken = queryParameters.authtok;
                 }
             }
         }
@@ -1646,18 +1652,18 @@ function restoreUserFromAuthToken (authToken) {
         // @todo: Validate the token (for now we are accepting that it is valid but we should check!) If the authToken is valid then we can trust the userInfo
         // @todo: we can use cr to validate the token was not changed
         if (loggedInUserInfo == null) {
-            loggedInUserInfo = JSON.parse(cookieGet(enginesis.SESSION_USERINFO));
+            loggedInUserInfo = JSON.parse(cookieGet(_enginesis.SESSION_USERINFO));
             if (loggedInUserInfo == null) {
-                loggedInUserInfo = loadObjectWithKey(enginesis.SESSION_USERINFO);
+                loggedInUserInfo = loadObjectWithKey(_enginesis.SESSION_USERINFO);
             }
         }
         if (loggedInUserInfo != null) {
-            enginesis.authToken = authToken;
-            enginesis.authTokenExpires = null; // @todo: Need to get the expiry of this token.
-            enginesis.authTokenWasValidated = true; // @todo: we should verify this payload is valid.
-            enginesis.isUserLoggedIn = Math.floor(loggedInUserInfo.user_id) > 0;
-            enginesis.loggedInUserInfo = loggedInUserInfo;
-            enginesis.networkId = Math.floor(loggedInUserInfo.network_id);
+            _enginesis.authToken = authToken;
+            _enginesis.authTokenExpires = null; // @todo: Need to get the expiry of this token.
+            _enginesis.authTokenWasValidated = true; // @todo: we should verify this payload is valid.
+            _enginesis.isUserLoggedIn = Math.floor(loggedInUserInfo.user_id) > 0;
+            _enginesis.loggedInUserInfo = loggedInUserInfo;
+            _enginesis.networkId = Math.floor(loggedInUserInfo.network_id);
             wasRestored = true;
         } else {
             // if we have an auth token but we did not cache the user info, then
@@ -1672,9 +1678,9 @@ function restoreUserFromAuthToken (authToken) {
  * Remove the local cache of user info.
  */
 function clearUserSessionInfo() {
-    removeObjectWithKey(enginesis.SESSION_USERINFO);
+    removeObjectWithKey(_enginesis.SESSION_USERINFO);
     _clearRefreshToken();
-    cookieSet(enginesis.SESSION_USERINFO, null, 0, "/", sessionCookieDomain(enginesis.serverHost), true);
+    cookieSet(_enginesis.SESSION_USERINFO, null, 0, "/", sessionCookieDomain(_enginesis.serverHost), true);
     initializeLocalSessionInfo();
 }
 
@@ -1692,23 +1698,23 @@ function saveUserSessionInfo(sessionInfo) {
     if (sessionInfo) {
         haveValidSession = sessionVerifyHash(sessionInfo.cr, null);
         if ( ! haveValidSession) {
-            const hash = sessionMakeHash(enginesis.loggedInUserInfo);
+            const hash = sessionMakeHash(_enginesis.loggedInUserInfo);
             debugLog("Possible payload compromise: provided hash " + sessionInfo.cr + " does not match computer here " + hash);
             // @todo: What action to take if hash does not agree?
         }
         haveValidSession = true;
-        enginesis.sessionId = sessionInfo.session_id;
-        enginesis.sessionExpires = newSessionExpireTime();
-        enginesis.authToken = sessionInfo.authToken || sessionInfo.authtok;
-        enginesis.authTokenExpires = enginesis.sessionExpires;
-        enginesis.loggedInUserInfo.authToken = enginesis.authToken;
-        enginesis.loggedInUserInfo.authTokenExpires = sessionInfo.expires;
-        enginesis.authTokenWasValidated = true;
+        _enginesis.sessionId = sessionInfo.session_id;
+        _enginesis.sessionExpires = newSessionExpireTime();
+        _enginesis.authToken = sessionInfo.authToken || sessionInfo.authtok;
+        _enginesis.authTokenExpires = _enginesis.sessionExpires;
+        _enginesis.loggedInUserInfo.authToken = _enginesis.authToken;
+        _enginesis.loggedInUserInfo.authTokenExpires = sessionInfo.expires;
+        _enginesis.authTokenWasValidated = true;
         if (sessionInfo.refresh_token) {
-            enginesis.refreshToken = sessionInfo.refresh_token;
-            enginesis.refreshTokenExpires = sessionInfo.expires;
+            _enginesis.refreshToken = sessionInfo.refresh_token;
+            _enginesis.refreshTokenExpires = sessionInfo.expires;
         }
-        saveObjectWithKey(enginesis.SESSION_USERINFO, enginesis.loggedInUserInfo);
+        saveObjectWithKey(_enginesis.SESSION_USERINFO, _enginesis.loggedInUserInfo);
     } else {
         haveValidSession = false;
     }
@@ -1725,7 +1731,7 @@ function restoreUserSession(authToken) {
     if ( ! restoreUserFromAuthToken(authToken)) {
         restoreUserSessionInfo();
     }
-    if ( ! enginesis.isUserLoggedIn) {
+    if ( ! _enginesis.isUserLoggedIn) {
         anonymousUserLoad();
     }
 }
@@ -1737,9 +1743,9 @@ function restoreUserSession(authToken) {
  * @returns {boolean} true if the save was successful, otherwise false.
  */
 function restoreUserSessionInfo() {
-    let userInfoSaved = loadObjectWithKey(enginesis.SESSION_USERINFO);
+    let userInfoSaved = loadObjectWithKey(_enginesis.SESSION_USERINFO);
     if (userInfoSaved == null) {
-        userInfoSaved = cookieGet(enginesis.SESSION_USERINFO);
+        userInfoSaved = cookieGet(_enginesis.SESSION_USERINFO);
         if (userInfoSaved != null) {
             try {
                 userInfoSaved = JSON.parse(userInfoSaved);
@@ -1751,38 +1757,38 @@ function restoreUserSessionInfo() {
     }
     if (userInfoSaved != null) {
         const hash = sessionMakeHash({
-            siteId: enginesis.siteId,
+            siteId: _enginesis.siteId,
             userId: userInfoSaved.userId,
             userName: userInfoSaved.userName,
             siteUserId: userInfoSaved.siteUserId || "",
             networkId: userInfoSaved.networkId || 1,
             accessLevel: userInfoSaved.accessLevel,
-            siteKey: enginesis.developerKey
+            siteKey: _enginesis.developerKey
         });
         // @todo: verify hash to verify the payload was not tampered.
         // @todo: verify session, authtok, but if expired try to refresh the session.
         if (hash != userInfoSaved.cr) {
             debugLog("restoreUserSessionInfo hash does not match. From server: " + userInfoSaved.cr + ". Computed here: " + hash);
         }
-        enginesis.loggedInUserInfo = userInfoSaved;
+        _enginesis.loggedInUserInfo = userInfoSaved;
         if (isEmpty(userInfoSaved.session_id)) {
-            debugLog("*** enginesis.restoreUserSessionInfo unexpected server response from " + JSON.stringify(userInfoSaved));
+            debugLog("*** _enginesis.restoreUserSessionInfo unexpected server response from " + JSON.stringify(userInfoSaved));
         }
-        enginesis.networkId = userInfoSaved.network_id;
-        enginesis.sessionId = userInfoSaved.session_id;
-        enginesis.sessionExpires = userInfoSaved.session_expires;
-        enginesis.authToken = userInfoSaved.authToken;
-        enginesis.authTokenExpires = userInfoSaved.session_expires;
-        enginesis.authTokenWasValidated = true; // @todo: We should actually validate it (check expired, check hash, verify user_id matches)
-        enginesis.refreshToken = userInfoSaved.refresh_token;
-        enginesis.refreshTokenExpires = userInfoSaved.expires;
-        enginesis.isUserLoggedIn = isUserLoggedIn();
-    } else if (enginesis.isUserLoggedIn) {
+        _enginesis.networkId = userInfoSaved.network_id;
+        _enginesis.sessionId = userInfoSaved.session_id;
+        _enginesis.sessionExpires = userInfoSaved.session_expires;
+        _enginesis.authToken = userInfoSaved.authToken;
+        _enginesis.authTokenExpires = userInfoSaved.session_expires;
+        _enginesis.authTokenWasValidated = true; // @todo: We should actually validate it (check expired, check hash, verify user_id matches)
+        _enginesis.refreshToken = userInfoSaved.refresh_token;
+        _enginesis.refreshTokenExpires = userInfoSaved.expires;
+        _enginesis.isUserLoggedIn = isUserLoggedIn();
+    } else if (_enginesis.isUserLoggedIn) {
         // if a user was not cached and we trust the authtok then we need to load this user
-        enginesis.isUserLoggedIn = isUserLoggedIn();
-        debugLog("enginesis.restoreUserSessionInfo we think the user is logged in but wasn't cached");
+        _enginesis.isUserLoggedIn = isUserLoggedIn();
+        debugLog("_enginesis.restoreUserSessionInfo we think the user is logged in but wasn't cached");
     }
-    return enginesis.isUserLoggedIn;
+    return _enginesis.isUserLoggedIn;
 }
 
 /**
@@ -1799,8 +1805,8 @@ function restoreUserSessionInfo() {
  */
 function verifyUserSessionInfo() {
     return new Promise(function(resolve, reject) {
-        const loggedInUserInfo = enginesis.loggedInUserInfo;
-        const userInfoSaved = loadObjectWithKey(enginesis.SESSION_COOKIE);
+        const loggedInUserInfo = _enginesis.loggedInUserInfo;
+        const userInfoSaved = loadObjectWithKey(_enginesis.SESSION_COOKIE);
         let sessionExpireTime;
         let isRefreshed = false;
         if (userInfoSaved != null) {
@@ -1813,13 +1819,13 @@ function verifyUserSessionInfo() {
             const timeZoneOffset = sessionExpireTime.getTimezoneOffset() * 60000;
             const sessionExpired = Date.now().valueOf() > (sessionExpireTime.valueOf() - timeZoneOffset);
             const hash = sessionMakeHash({
-                siteId: enginesis.siteId,
+                siteId: _enginesis.siteId,
                 userId: loggedInUserInfo.user_id,
                 userName: loggedInUserInfo.user_name,
                 siteUserId: loggedInUserInfo.site_user_id || "",
                 networkId: loggedInUserInfo.network_id || 1,
                 accessLevel: loggedInUserInfo.access_level,
-                siteKey: enginesis.developerKey
+                siteKey: _enginesis.developerKey
             });
             const hashMatched = (hash == userInfoSaved.cr) && (Math.floor(loggedInUserInfo.user_id) == Math.floor(userInfoSaved.user_id));
             if ( ! sessionExpired && hashMatched) {
@@ -1828,16 +1834,16 @@ function verifyUserSessionInfo() {
             } else {
                 if (sessionExpired) {
                     debugLog("verifyUserSessionInfo Session expired but we think we can refresh it.");
-                    enginesisContext.sessionRefresh(_getRefreshToken(), null)
-                    .then(function() {
-                        isRefreshed = true;
-                        resolve(isRefreshed);
-                    }, function(enginesisError) {
-                        reject(enginesisError);
-                    })
-                    .catch(function(exception) {
-                        reject(exception);
-                    });
+                    _enginesisContext.sessionRefresh(_getRefreshToken(), null)
+                        .then(function() {
+                            isRefreshed = true;
+                            resolve(isRefreshed);
+                        }, function(enginesisError) {
+                            reject(enginesisError);
+                        })
+                        .catch(function(exception) {
+                            reject(exception);
+                        });
                 } else {
                     const errorMessage = "Session hash does not match but session not expired.";
                     debugLog("verifyUserSessionInfo " + errorMessage + " from cache: " + userInfoSaved.cr + ". Computed here: " + hash);
@@ -1845,7 +1851,7 @@ function verifyUserSessionInfo() {
                 }
             }
         } else {
-            // user is not logged in do an anonymouse user session refresh
+            // user is not logged in do an anonymous user session refresh
             resolve(isRefreshed);
         }
     });
@@ -1862,7 +1868,7 @@ function _saveRefreshToken(refreshToken) {
             refreshToken: refreshToken,
             timestamp: new Date().getTime()
         };
-        saveObjectWithKey(enginesis.refreshTokenStorageKey, refreshTokenData);
+        saveObjectWithKey(_enginesis.refreshTokenStorageKey, refreshTokenData);
     }
 }
 
@@ -1871,10 +1877,10 @@ function _saveRefreshToken(refreshToken) {
  * @returns {string} either the token that was saved or null.
  */
 function _getRefreshToken() {
-    let refreshToken = enginesis.refreshToken;
+    let refreshToken = _enginesis.refreshToken;
     if (isEmpty(refreshToken)) {
         restoreUserSessionInfo();
-        refreshToken = enginesis.refreshToken;
+        refreshToken = _enginesis.refreshToken;
         if (isEmpty(refreshToken)) {
             refreshToken = null;
         }
@@ -1886,7 +1892,7 @@ function _getRefreshToken() {
  * Remove a refresh token in local storage.
  */
 function _clearRefreshToken() {
-    removeObjectWithKey(enginesis.refreshTokenStorageKey);
+    removeObjectWithKey(_enginesis.refreshTokenStorageKey);
 }
 
 /**
@@ -1912,37 +1918,37 @@ function anonymousUserInitialize() {
  * @returns {object} The user data object.
  */
 function anonymousUserLoad() {
-    if (enginesis.anonymousUser == null) {
-        enginesis.anonymousUser = loadObjectWithKey(enginesis.anonymousUserKey);
-        if (enginesis.anonymousUser == null) {
-            enginesis.anonymousUser = anonymousUserInitialize();
+    if (_enginesis.anonymousUser == null) {
+        _enginesis.anonymousUser = loadObjectWithKey(_enginesis.anonymousUserKey);
+        if (_enginesis.anonymousUser == null) {
+            _enginesis.anonymousUser = anonymousUserInitialize();
         } else {
-            const cr = enginesis.anonymousUser.cr || "";
+            const cr = _enginesis.anonymousUser.cr || "";
             if (cr != anonymousUserHash()) {
-                enginesis.anonymousUser = anonymousUserInitialize();
+                _enginesis.anonymousUser = anonymousUserInitialize();
             }
-            if (Array.isArray(enginesis.anonymousUser.favoriteGames)) {
-                enginesis.favoriteGames = new Set(enginesis.anonymousUser.favoriteGames);
-                enginesis.anonymousUser.favoriteGames = null;
+            if (Array.isArray(_enginesis.anonymousUser.favoriteGames)) {
+                _enginesis.favoriteGames = new Set(_enginesis.anonymousUser.favoriteGames);
+                _enginesis.anonymousUser.favoriteGames = null;
             }
-            if (Array.isArray(enginesis.anonymousUser.gamesPlayed)) {
-                enginesis.anonymousUser.gamesPlayed = new Set(enginesis.anonymousUser.gamesPlayed);
+            if (Array.isArray(_enginesis.anonymousUser.gamesPlayed)) {
+                _enginesis.anonymousUser.gamesPlayed = new Set(_enginesis.anonymousUser.gamesPlayed);
             }
         }
     }
-    return enginesis.anonymousUser;
+    return _enginesis.anonymousUser;
 }
 
 /**
  * Save the anonymous user to local storage. The Sets are converted to Arrays for serialization.
  */
 function anonymousUserSave() {
-    if (enginesis.anonymousUser != null) {
-        const anonymousUser = enginesis.anonymousUser;
-        anonymousUser.favoriteGames = Array.from(enginesis.favoriteGames);
+    if (_enginesis.anonymousUser != null) {
+        const anonymousUser = _enginesis.anonymousUser;
+        anonymousUser.favoriteGames = Array.from(_enginesis.favoriteGames);
         anonymousUser.gamesPlayed = Array.from(anonymousUser.gamesPlayed);
         anonymousUser.cr = anonymousUserHash();
-        saveObjectWithKey(enginesis.anonymousUserKey, anonymousUser);
+        saveObjectWithKey(_enginesis.anonymousUserKey, anonymousUser);
         anonymousUser.favoriteGames = null;
         anonymousUser.gamesPlayed = new Set(anonymousUser.gamesPlayed);
     }
@@ -1953,8 +1959,8 @@ function anonymousUserSave() {
  * @returns {string} Hash for anonymous user data.
  */
 function anonymousUserHash() {
-    const anonymousUser = enginesis.anonymousUser;
-    return md5(anonymousUser.subscriberEmail + anonymousUser.userId + anonymousUser.userName + enginesis.developerKey);
+    const anonymousUser = _enginesis.anonymousUser;
+    return md5(anonymousUser.subscriberEmail + anonymousUser.userId + anonymousUser.userName + _enginesis.developerKey);
 }
 
 /**
@@ -1996,22 +2002,22 @@ function encryptScoreSubmit(siteId, userId, gameId, level, gameScore, gameData, 
             gameDataString = gameData;
         }
         if (!sessionId) {
-            sessionId = enginesis.sessionId;
+            sessionId = _enginesis.sessionId;
         }
         encryptString(
             `site_id=${siteId}&user_id=${userId}&game_id=${gameId}&level_id=${level}&score=${gameScore}&time_played=${timePlayed}&game_data=${gameDataString}`,
             sessionId
         )
-        .then(function(encryptedData) {
-            if (encryptedData) {
-                resolve(encryptedData);
-            } else {
-                reject(new Error("Internal data encryption failed, verify your session is good."));
-            }
-        })
-        .catch(function(exception) {
-            reject(exception);
-        });
+            .then(function(encryptedData) {
+                if (encryptedData) {
+                    resolve(encryptedData);
+                } else {
+                    reject(new Error("Internal data encryption failed, verify your session is good."));
+                }
+            })
+            .catch(function(exception) {
+                reject(exception);
+            });
     });
 }
 
@@ -2030,8 +2036,8 @@ function encryptScoreSubmit(siteId, userId, gameId, level, gameScore, gameData, 
  */
 function _requestFileUpload(requestType, fileName, fileData) {
     return new Promise(function(resolve, reject) {
-        if (enginesis.assetUploadQueue == null) {
-            enginesis.assetUploadQueue = [];
+        if (_enginesis.assetUploadQueue == null) {
+            _enginesis.assetUploadQueue = [];
         }
         let errorMessage = "";
         let errorCode = "";
@@ -2045,12 +2051,12 @@ function _requestFileUpload(requestType, fileName, fileData) {
             uploadTime: Date.now()
         };
         const parameters = {
-            site_id: enginesis.siteId,
+            site_id: _enginesis.siteId,
             action: "request",
             target: uploadAttributes.target,
             file: uploadAttributes.fileName,
             size: uploadAttributes.fileSize,
-            game_id: enginesis.gameId
+            game_id: _enginesis.gameId
         };
         const fetchOptions = {
             method: "POST",
@@ -2060,63 +2066,63 @@ function _requestFileUpload(requestType, fileName, fileData) {
             headers: formatHTTPHeader(),
             body: convertParamsToFormData(parameters)
         };
-        fetch(enginesis.siteResources.assetUploadURL, fetchOptions)
-        .then(function (response) {
-            if (response && response.ok) {
-                const contentType = response.headers.get("content-type");
-                if (contentType && contentType.includes("application/json")) {
-                    response.json()
-                    .then(function(enginesisResponse) {
-                        // if response is good, add to queue then schedule follow up to do the upload.
-                        if (enginesisResponse != null) {
-                            if (enginesisResponse.status && enginesisResponse.status.success == "1" && enginesisResponse.results) {
-                                uploadAttributes.token = enginesisResponse.results.token;
-                                uploadAttributes.uploadId = enginesisResponse.results.id;
-                                enginesis.assetUploadQueue.push(uploadAttributes);
-                                _completeFileUpload(uploadAttributes, fileData)
-                                .then(function(enginesisResponse) {
-                                    resolve(enginesisResponse);
-                                }, function (enginesisResponse) {
-                                    resolve(enginesisResponse);
-                                })
-                                .catch(function(exception) {
+        fetch(_enginesis.siteResources.assetUploadURL, fetchOptions)
+            .then(function (response) {
+                if (response && response.ok) {
+                    const contentType = response.headers.get("content-type");
+                    if (contentType && contentType.includes("application/json")) {
+                        response.json()
+                            .then(function(enginesisResponse) {
+                                // if response is good, add to queue then schedule follow up to do the upload.
+                                if (enginesisResponse != null) {
+                                    if (enginesisResponse.status && enginesisResponse.status.success == "1" && enginesisResponse.results) {
+                                        uploadAttributes.token = enginesisResponse.results.token;
+                                        uploadAttributes.uploadId = enginesisResponse.results.id;
+                                        _enginesis.assetUploadQueue.push(uploadAttributes);
+                                        _completeFileUpload(uploadAttributes, fileData)
+                                            .then(function(enginesisResponse) {
+                                                resolve(enginesisResponse);
+                                            }, function (enginesisResponse) {
+                                                resolve(enginesisResponse);
+                                            })
+                                            .catch(function(exception) {
+                                                errorCode = "SERVICE_ERROR";
+                                                errorMessage = "Error: " + exception.toString() + " Received from service with " + fileName + " with size " + uploadAttributes.fileSize + ".";
+                                            });
+                                    } else {
+                                        errorCode = "SERVICE_ERROR";
+                                        errorMessage = "Error: " + enginesisResponse.status.extended_info + " Received from service with " + fileName + " with size " + uploadAttributes.fileSize + ".";
+                                    }
+                                } else {
                                     errorCode = "SERVICE_ERROR";
-                                    errorMessage = "Error: " + exception.toString() + " Received from service with " + fileName + " with size " + uploadAttributes.fileSize + ".";
-                                });
-                            } else {
+                                    errorMessage = "There was a service error during the upload operation. The support team has been notified.";
+                                }
+                            })
+                            .catch(function(jsonParseException) {
                                 errorCode = "SERVICE_ERROR";
-                                errorMessage = "Error: " + enginesisResponse.status.extended_info + " Received from service with " + fileName + " with size " + uploadAttributes.fileSize + ".";
-                            }
-                        } else {
-                            errorCode = "SERVICE_ERROR";
-                            errorMessage = "There was a service error during the upload operation. The support team has been notified.";
-                        }
-                    })
-                    .catch(function(jsonParseException) {
+                                errorMessage = "Unexpected response received from service: " + jsonParseException.toString();
+                            });
+                    } else {
                         errorCode = "SERVICE_ERROR";
-                        errorMessage = "Unexpected response received from service: " + jsonParseException.toString();
-                    });
+                        errorMessage = "Unexpected response received from service when requesting upload token.";
+                    }
                 } else {
                     errorCode = "SERVICE_ERROR";
-                    errorMessage = "Unexpected response received from service when requesting upload token.";
+                    errorMessage = "Error received from service when requesting upload token.";
                 }
-            } else {
+                if (errorCode != "") {
+                    reject(makeErrorResponse(errorCode, errorMessage, parameters));
+                }
+            }, function (error) {
                 errorCode = "SERVICE_ERROR";
-                errorMessage = "Error received from service when requesting upload token.";
-            }
-            if (errorCode != "") {
+                errorMessage = "Network error from service when requesting token. " + error.toString();
                 reject(makeErrorResponse(errorCode, errorMessage, parameters));
-            }
-        }, function (error) {
-            errorCode = "SERVICE_ERROR";
-            errorMessage = "Network error from service when requesting token. " + error.toString();
-            reject(makeErrorResponse(errorCode, errorMessage, parameters));
-        })
-        .catch(function (exception) {
-            errorCode = "SERVICE_ERROR";
-            errorMessage = "Unexpected response received from service when requesting token with " + exception.toString() + ".";
-            reject(makeErrorResponse(errorCode, errorMessage, parameters));
-        });
+            })
+            .catch(function (exception) {
+                errorCode = "SERVICE_ERROR";
+                errorMessage = "Unexpected response received from service when requesting token with " + exception.toString() + ".";
+                reject(makeErrorResponse(errorCode, errorMessage, parameters));
+            });
     });
 }
 
@@ -2132,8 +2138,8 @@ function _requestFileUpload(requestType, fileName, fileData) {
 function _completeFileUpload(uploadAttributes, fileData) {
     return new Promise(function(resolve, reject) {
         const parameters = {
-            site_id: enginesis.siteId,
-            game_id: enginesis.gameId,
+            site_id: _enginesis.siteId,
+            game_id: _enginesis.gameId,
             action: "upload",
             target: uploadAttributes.target,
             file: uploadAttributes.fileName,
@@ -2152,51 +2158,52 @@ function _completeFileUpload(uploadAttributes, fileData) {
         };
         let errorCode = "";
         let errorMessage = "";
-        fetch(enginesis.siteResources.assetUploadURL, fetchOptions)
-        .then(function (response) {
-            if (response && response.ok) {
-                const contentType = response.headers.get("content-type");
-                if (contentType && contentType.includes("application/json")) {
-                    response.json()
-                    .then(function(enginesisResponse) {
-                        if (enginesisResponse != null) {
-                            if (enginesisResponse.status && enginesisResponse.status.success == "1") {
-                                resolve(enginesisResponse);
-                            } else {
-                                errorCode = enginesisResponse.status.message;
-                                errorMessage = enginesisResponse.status.extended_info;
-                            }
-                        } else {
-                            errorCode = "SERVICE_ERROR";
-                            errorMessage = "There was a service error during the upload operation. The support team has been notified.";
-                        }
-                        if (errorCode != "") {
-                            reject(makeErrorResponse(errorCode, errorMessage, parameters));
-                        }
-                    })
-                    .catch(function(jsonParseException) {
+        fetch(_enginesis.siteResources.assetUploadURL, fetchOptions)
+            .then(function (response) {
+                if (response && response.ok) {
+                    const contentType = response.headers.get("content-type");
+                    if (contentType && contentType.includes("application/json")) {
+                        response.json()
+                            .then(function(enginesisResponse) {
+                                if (enginesisResponse != null) {
+                                    if (enginesisResponse.status && enginesisResponse.status.success == "1") {
+                                        resolve(enginesisResponse);
+                                    } else {
+                                        errorCode = enginesisResponse.status.message;
+                                        errorMessage = enginesisResponse.status.extended_info;
+                                    }
+                                } else {
+                                    errorCode = "SERVICE_ERROR";
+                                    errorMessage = "There was a service error during the upload operation. The support team has been notified.";
+                                }
+                                if (errorCode != "") {
+                                    reject(makeErrorResponse(errorCode, errorMessage, parameters));
+                                }
+                            })
+                            .catch(function(jsonParseException) {
+                                errorCode = "SERVICE_ERROR";
+                                errorMessage = jsonParseException.toString();
+                                reject(makeErrorResponse(errorCode, errorMessage, parameters));
+                            });
+                    } else {
                         errorCode = "SERVICE_ERROR";
-                        errorMessage = jsonParseException.toString();
-                        reject(makeErrorResponse(errorCode, errorMessage, parameters));
-                    });
+                        errorMessage = "Unexpected response received from service when requesting upload token.";
+                    }
                 } else {
                     errorCode = "SERVICE_ERROR";
-                    errorMessage = "Unexpected response received from service when requesting upload token.";
+                    errorMessage = "Error received from service when requesting upload token.";
                 }
-            } else {
-                errorCode = "SERVICE_ERROR";
-                errorMessage = "Error received from service when requesting upload token.";
-            }
-            if (errorCode != "") {
-                reject(makeErrorResponse(errorCode, errorMessage, parameters));
-            }
-        }, function (error) {
-            errorMessage = "Network error from service when requesting token. " + error.toString();
-            reject(makeErrorResponse("SERVICE_ERROR", errorMessage, parameters));
-        }).catch(function (exception) {
-            errorMessage = "Unexpected response received from service when requesting token with " + exception.toString() + ".";
-            reject(makeErrorResponse("SERVICE_ERROR", errorMessage, parameters));
-        });
+                if (errorCode != "") {
+                    reject(makeErrorResponse(errorCode, errorMessage, parameters));
+                }
+            }, function (error) {
+                errorMessage = "Network error from service when requesting token. " + error.toString();
+                reject(makeErrorResponse("SERVICE_ERROR", errorMessage, parameters));
+            })
+            .catch(function (exception) {
+                errorMessage = "Unexpected response received from service when requesting token with " + exception.toString() + ".";
+                reject(makeErrorResponse("SERVICE_ERROR", errorMessage, parameters));
+            });
     });
 }
 
@@ -2241,26 +2248,26 @@ async function encryptString (data, key) {
             true,
             ["encrypt", "decrypt"]
         )
-        .then(function(cryptoKey) {
-            const encoder = new TextEncoder();
-            window.crypto.subtle.encrypt(
-                {
-                    name: encryptMethod,
-                    iv: stringToByteArray(key.substring(3, 16 + 3)),
-                },
-                cryptoKey,
-                encoder.encode(data)
-            )
-            .then(function(cipherData) {
-                resolve(arrayBufferToBase64(cipherData));
+            .then(function(cryptoKey) {
+                const encoder = new TextEncoder();
+                window.crypto.subtle.encrypt(
+                    {
+                        name: encryptMethod,
+                        iv: stringToByteArray(key.substring(3, 16 + 3)),
+                    },
+                    cryptoKey,
+                    encoder.encode(data)
+                )
+                    .then(function(cipherData) {
+                        resolve(arrayBufferToBase64(cipherData));
+                    })
+                    .catch(function(exception) {
+                        reject(exception);
+                    });
             })
             .catch(function(exception) {
                 reject(exception);
             });
-        })
-        .catch(function(exception) {
-            reject(exception);
-        });
     });
 }
 
@@ -2282,27 +2289,27 @@ async function decryptString(encryptedData, key) {
             true,
             ["encrypt", "decrypt"]
         )
-        .then(function(cryptoKey) {
-            window.crypto.subtle.decrypt(
-                {
-                    name: encryptMethod,
-                    iv: stringToByteArray(key.substring(3, 16 + 3)),
-                },
-                cryptoKey,
-                base64ToArrayBuffer(encryptedData)
-            )
-            .then(function(decryptedData) {
-                const decoder = new TextDecoder();
-                const clearData = decoder.decode(decryptedData);
-                resolve(clearData);
+            .then(function(cryptoKey) {
+                window.crypto.subtle.decrypt(
+                    {
+                        name: encryptMethod,
+                        iv: stringToByteArray(key.substring(3, 16 + 3)),
+                    },
+                    cryptoKey,
+                    base64ToArrayBuffer(encryptedData)
+                )
+                    .then(function(decryptedData) {
+                        const decoder = new TextDecoder();
+                        const clearData = decoder.decode(decryptedData);
+                        resolve(clearData);
+                    })
+                    .catch(function(exception) {
+                        reject(exception);
+                    });
             })
             .catch(function(exception) {
                 reject(exception);
             });
-        })
-        .catch(function(exception) {
-            reject(exception);
-        });
     });
 }
 
@@ -2311,9 +2318,9 @@ async function decryptString(encryptedData, key) {
  * @returns {boolean} True if logged in.
  */
 function isUserLoggedIn() {
-    enginesis.isUserLoggedIn = enginesis.loggedInUserInfo && Math.floor(enginesis.loggedInUserInfo.user_id) > 0 && enginesis.authToken != "" && enginesis.authTokenWasValidated;
+    _enginesis.isUserLoggedIn = _enginesis.loggedInUserInfo && Math.floor(_enginesis.loggedInUserInfo.user_id) > 0 && _enginesis.authToken != "" && _enginesis.authTokenWasValidated;
     // @todo: check not expired, if expired, set to false and ask for sessionRefresh
-    return enginesis.isUserLoggedIn;
+    return _enginesis.isUserLoggedIn;
 }
 
 /* ============================================================================ *\
@@ -2321,7 +2328,7 @@ function isUserLoggedIn() {
  | intended to be exposed to external clients.
 \* ============================================================================ */
 
-export default {
+export const Enginesis = {
 
     /**
      * Since this is a singleton object this init function is required before any method can
@@ -2343,32 +2350,41 @@ export default {
      */
     init: function(parameters) {
         let authToken = null;
-        enginesisContext = this;
+        _enginesisContext = this;
         initializeLocalSessionInfo();
         if (parameters) {
-            enginesis.siteId = parameters.siteId !== undefined ? parameters.siteId : 0;
-            enginesis.gameId = parameters.gameId !== undefined ? parameters.gameId : 0;
-            enginesis.gameKey = parameters.gameKey !== undefined ? parameters.gameKey : "";
-            enginesis.gameGroupId = parameters.gameGroupId !== undefined ? parameters.gameGroupId : 0;
-            enginesis.languageCode = setLanguageCode(parameters.languageCode);
-            enginesis.serverStage = parameters.serverStage !== undefined ? parameters.serverStage : "*";
-            enginesis.developerKey = parameters.developerKey !== undefined ? parameters.developerKey : "";
-            enginesis.callBackFunction = parameters.callBackFunction !== undefined ? parameters.callBackFunction : null;
-            authToken = parameters.authToken !== undefined ? parameters.authToken : null;
+            _enginesis.siteId = parameters.siteId !== undefined ? parameters.siteId : 0;
+            _enginesis.gameId = parameters.gameId !== undefined ? parameters.gameId : 0;
+            _enginesis.gameKey = parameters.gameKey !== undefined ? parameters.gameKey : "";
+            _enginesis.gameGroupId = parameters.gameGroupId !== undefined ? parameters.gameGroupId : 0;
+            _enginesis.languageCode = setLanguageCode(parameters.languageCode);
+            _enginesis.serverStage = parameters.serverStage !== undefined ? parameters.serverStage : "*";
+            _enginesis.developerKey = parameters.developerKey !== undefined ? parameters.developerKey : "";
+            _enginesis.callBackFunction = parameters.callBackFunction !== undefined ? parameters.callBackFunction : null;
+            _enginesis.debugging = parameters.debugging !== undefined ? !!parameters.debugging : false;
+            authToken = parameters?.authToken;
         }
         setPlatform();
         setProtocolFromCurrentLocation();
-        qualifyAndSetServerStage(enginesis.serverStage);
+        qualifyAndSetServerStage(_enginesis.serverStage);
         restoreUserSession(authToken);
         if (restoreServiceQueue()) {
             // defer the queue processing
-            if (enginesis.isBrowserBuild) {
+            if (_enginesis.isBrowserBuild) {
                 window.setTimeout(restoreOnline, 500);
             } else {
                 setTimeout(restoreOnline, 500);
             }
         }
         return isValidOperationalState();
+    },
+
+    /**
+     * Enable or disable internal debugging console messages.
+     * @param {boolean} debugFlag True enables internal debugging, false disables it.
+     */
+    debugging: function(debugFlag) {
+        _enginesis.debugging = !! debugFlag;
     },
 
     /**
@@ -2409,7 +2425,7 @@ export default {
      * @returns {string} Version.
      */
     versionGet: function () {
-        return enginesis.VERSION;
+        return _enginesis.VERSION;
     },
 
     /**
@@ -2425,7 +2441,7 @@ export default {
      * @returns {integer} current logged in user id or 0 if no user is logged in.
      */
     userIdGet: function() {
-        return enginesis.isUserLoggedIn ? Math.floor(enginesis.loggedInUserInfo.user_id) : enginesis.anonymousUser.userId;
+        return _enginesis.isUserLoggedIn ? Math.floor(_enginesis.loggedInUserInfo.user_id) : _enginesis.anonymousUser.userId;
     },
 
     /**
@@ -2433,7 +2449,7 @@ export default {
      * @returns {string} User's current session id.
      */
     sessionIdGet: function() {
-        return enginesis.sessionId;
+        return _enginesis.sessionId;
     },
 
     /**
@@ -2442,8 +2458,8 @@ export default {
      */
     sessionGet: function() {
         return {
-            sessionId: enginesis.sessionId,
-            sessionExpires: enginesis.sessionExpires
+            sessionId: _enginesis.sessionId,
+            sessionExpires: _enginesis.sessionExpires
         };
     },
 
@@ -2470,8 +2486,8 @@ export default {
      * @returns {object} EnginesisResult object.
      */
     getLastResponse: function () {
-        if (enginesis.lastResponse) {
-            return enginesis.lastResponse.status;
+        if (_enginesis.lastResponse) {
+            return _enginesis.lastResponse.status;
         } else {
             return makeErrorResponse("", "", {});
         }
@@ -2578,7 +2594,7 @@ export default {
      * update its internal state and pause any timers or network requests and wait for the `resume` call.
      */
     pause: function() {
-        enginesis.isPaused = true;
+        _enginesis.isPaused = true;
     },
 
     /**
@@ -2587,14 +2603,14 @@ export default {
      * - Check the session is still valid and not expired and if so issue a refresh in the background.
      */
     resume: function() {
-        enginesis.isPaused = false;
-        enginesisContext.sessionRefreshIfExpired()
-        .then(function(isRefreshed) {
-            debugLog("Session was " + (isRefreshed ? "refreshed" : "OK"));
-        })
-        .catch(function(exception) {
-            debugLog("Session sessionRefreshIfExpired exception " + exception.toString());
-        });
+        _enginesis.isPaused = false;
+        _enginesisContext.sessionRefreshIfExpired()
+            .then(function(isRefreshed) {
+                debugLog("Session was " + (isRefreshed ? "refreshed" : "OK"));
+            })
+            .catch(function(exception) {
+                debugLog("Session sessionRefreshIfExpired exception " + exception.toString());
+            });
     },
 
     /**
@@ -2604,11 +2620,11 @@ export default {
      * @returns {object} User info.
      */
     getLoggedInUserInfo: function () {
-        if (enginesis.isUserLoggedIn) {
+        if (_enginesis.isUserLoggedIn) {
             const userInfo = {};
-            for (const property in enginesis.loggedInUserInfo) {
-                if (enginesis.loggedInUserInfo.hasOwnProperty(property)) {
-                    userInfo[property] = enginesis.loggedInUserInfo[property];
+            for (const property in _enginesis.loggedInUserInfo) {
+                if (_enginesis.loggedInUserInfo.hasOwnProperty(property)) {
+                    userInfo[property] = _enginesis.loggedInUserInfo[property];
                 }
             }
             return userInfo;
@@ -2622,7 +2638,7 @@ export default {
      * @returns {boolean}
      */
     isTouchDevice: function () {
-        return enginesis.isTouchDeviceFlag;
+        return _enginesis.isTouchDeviceFlag;
     },
 
     queryStringToObject: queryStringToObject,
@@ -2633,7 +2649,7 @@ export default {
      * @param {function} nodeRequest A `fetch` function to use the in Node.js environment.
      */
     setNodeRequest: function(nodeRequest) {
-        enginesis.nodeRequest = nodeRequest;
+        _enginesis.nodeRequest = nodeRequest;
     },
 
     /**
@@ -2735,7 +2751,7 @@ export default {
      * @returns {string}
      */
     serverStageGet: function () {
-        return enginesis.serverStage;
+        return _enginesis.serverStage;
     },
 
     /**
@@ -2746,11 +2762,11 @@ export default {
      */
     setHTTPS: function (useHTTPSFlag) {
         if (typeof useHTTPSFlag !== "undefined") {
-            enginesis.useHTTPS = coerceBoolean(useHTTPSFlag);
+            _enginesis.useHTTPS = coerceBoolean(useHTTPSFlag);
         } else {
-            enginesis.useHTTPS = true;
+            _enginesis.useHTTPS = true;
         }
-        return enginesis.useHTTPS;
+        return _enginesis.useHTTPS;
     },
 
     /**
@@ -2758,7 +2774,7 @@ export default {
      * @returns {boolean} True if using HTTPS.
      */
     isHTTPS: function() {
-        return enginesis.useHTTPS;
+        return _enginesis.useHTTPS;
     },
 
     /**
@@ -2775,7 +2791,7 @@ export default {
      * @returns {string}
      */
     serverBaseUrlGet: function () {
-        return enginesis.serverHost;
+        return _enginesis.serverHost;
     },
 
     /**
@@ -2795,7 +2811,7 @@ export default {
      * @returns {object} object holding the set of server URLs.
      */
     getSiteSpecificURLs: function() {
-        const siteResources = enginesis.siteResources;
+        const siteResources = _enginesis.siteResources;
         let urlBase;
 
         if (siteResources.profileURL != undefined && siteResources.profileURL.length > 0) {
@@ -2813,7 +2829,7 @@ export default {
         } else {
             // @todo: if SessionBegin was not called we won't have this information. We need an alternative in this scenario. Maybe force a call to SessionBegin?
             // @todo: using varyn.com as the default makes no sense here.
-            urlBase = getProtocol() + "varyn" + enginesis.serverStage + ".com";
+            urlBase = getProtocol() + "varyn" + _enginesis.serverStage + ".com";
             return {
                 root: urlBase,
                 forgotPassword: urlBase + "/procs/forgotpass.php",
@@ -2833,7 +2849,7 @@ export default {
      * @returns {number}
      */
     gameIdGet: function () {
-        return enginesis.gameId;
+        return _enginesis.gameId;
     },
 
     /**
@@ -2843,11 +2859,11 @@ export default {
      * @returns {boolean} True if set.
      */
     gameIdSet: function (newGameId, newGameKey) {
-        if (enginesis.gameId != newGameId) {
-            enginesis.gameInfo = null;
+        if (_enginesis.gameId != newGameId) {
+            _enginesis.gameInfo = null;
         }
-        enginesis.gameKey = newGameKey || "";
-        return enginesis.gameId = newGameId;
+        _enginesis.gameKey = newGameKey || "";
+        return _enginesis.gameId = newGameId;
     },
 
     /**
@@ -2855,7 +2871,7 @@ export default {
      * @returns {object|null} Key value object of the game properties, or null if not set.
      */
     gameInfoGet: function () {
-        return enginesis.gameInfo;
+        return _enginesis.gameInfo;
     },
 
     /**
@@ -2863,7 +2879,7 @@ export default {
      * @returns {integer}
      */
     gameGroupIdGet: function () {
-        return enginesis.gameGroupId;
+        return _enginesis.gameGroupId;
     },
 
     /**
@@ -2872,7 +2888,7 @@ export default {
      * @returns {integer}
      */
     gameGroupIdSet: function (newGameGroupId) {
-        return enginesis.gameGroupId = newGameGroupId;
+        return _enginesis.gameGroupId = newGameGroupId;
     },
 
     /**
@@ -2880,15 +2896,15 @@ export default {
      * @returns {integer}
      */
     siteIdGet: function () {
-        return enginesis.siteId;
+        return _enginesis.siteId;
     },
 
     /**
      * Return the list of supported networks capable of SSO.
-     * @returns {enginesis.supportedNetworks|{Enginesis, Facebook, Google, Twitter, Apple}}
+     * @returns {_enginesis.supportedNetworks|{Enginesis, Facebook, Google, Twitter, Apple}}
      */
     supportedSSONetworks: function() {
-        return enginesis.supportedNetworks;
+        return _enginesis.supportedNetworks;
     },
 
     /**
@@ -2909,7 +2925,7 @@ export default {
         let width = 0;
         let height = 0;
         let format = null;
-        let imagePath = getProtocol() + enginesis.serverHost + "/games/";
+        let imagePath = getProtocol() + _enginesis.serverHost + "/games/";
 
         if (typeof parameters !== "undefined" && parameters != null) {
             if ( ! isEmpty(parameters.game_name)) {
@@ -2928,14 +2944,14 @@ export default {
             }
         }
         if (isEmpty(gameName)) {
-            if (enginesis.gameInfo != null) {
-                gameName = enginesis.gameInfo.game_name || defaultGameName;
+            if (_enginesis.gameInfo != null) {
+                gameName = _enginesis.gameInfo.game_name || defaultGameName;
             } else {
                 gameName = defaultGameName;
             }
         }
         if (gameName == "quiz" || gameName.substring(0, 5) == "quiz_") {
-            gameName = "quiz/" + (parameters.game_id || enginesis.gameId || enginesis.gameInfo.game_id);
+            gameName = "quiz/" + (parameters.game_id || _enginesis.gameId || _enginesis.gameInfo.game_id);
         }
         imagePath += gameName + "/images/";
         if (isEmpty(width) || width == "*") {
@@ -2992,44 +3008,44 @@ export default {
      */
     requestServiceAPI: function(serviceURL, parameters) {
         return new Promise(function(resolve) {
-            if (enginesis.isNodeBuild) {
+            if (_enginesis.isNodeBuild) {
                 sendNodeRequest(serviceName, parameters, function (enginesisResult) {
-                    callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+                    callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
                 });
-                if (enginesis.nodeRequest == null) {
+                if (_enginesis.nodeRequest == null) {
                     if (typeof window !== "undefined" && typeof window.fetch !== "undefined") {
-                        enginesis.nodeRequest = window.fetch;
+                        _enginesis.nodeRequest = window.fetch;
                     } else {
-                        throw new Error("enginesis.nodeRequest is not set in the node.js environment");
+                        throw new Error("_enginesis.nodeRequest is not set in the node.js environment");
                     }
                 }
-                enginesis.nodeRequest(serviceURL, {
+                _enginesis.nodeRequest(serviceURL, {
                     method: "POST",
                     headers: formatHTTPHeader(),
                     body: new URLSearchParams(parameters)
                 })
-                .then(async function(response) {
-                    if (response.status != 200) {
-                        const errorMessage = "Service error " + response.status + " from " + enginesis.siteResources.serviceURL;
+                    .then(async function(response) {
+                        if (response.status != 200) {
+                            const errorMessage = "Service error " + response.status + " from " + _enginesis.siteResources.serviceURL;
+                            resolve(forceErrorResponseString(serviceName, parameters.state_seq, "OFFLINE", errorMessage, parameters));
+                        } else {
+                            response.json()
+                                .then(function (enginesisResult) {
+                                    resolve(enginesisResult);
+                                })
+                                .catch(function (error) {
+                                    const errorMessage = "Invalid response from Non-standard API at " + _enginesis.serverHost + " for " + serviceURL + ": " + error.toString();
+                                    const enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
+                                    debugLog(errorMessage);
+                                    resolve(enginesisResult);
+                                });
+                        }
+                    })
+                    .catch(function(requestError) {
+                        const errorMessage = "Internal error posting to " + _enginesis.siteResources.serviceURL + ": " + requestError.toString();
+                        debugLog(errorMessage);
                         resolve(forceErrorResponseString(serviceName, parameters.state_seq, "OFFLINE", errorMessage, parameters));
-                    } else {
-                        response.json()
-                        .then(function (enginesisResult) {
-                            resolve(enginesisResult);
-                        })
-                        .catch(function (error) {
-                            const errorMessage = "Invalid response from Non-standard API at " + enginesis.serverHost + " for " + serviceURL + ": " + error.toString();
-                            const enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
-                            debugLog(errorMessage);
-                            resolve(enginesisResult);
-                        });
-                    }
-                })
-                .catch(function(requestError) {
-                    const errorMessage = "Internal error posting to " + enginesis.siteResources.serviceURL + ": " + requestError.toString();
-                    debugLog(errorMessage);
-                    resolve(forceErrorResponseString(serviceName, parameters.state_seq, "OFFLINE", errorMessage, parameters));
-                });
+                    });
             } else {
                 fetch(serviceURL, {
                     method: "POST",
@@ -3039,45 +3055,45 @@ export default {
                     headers: formatHTTPHeader(),
                     body: convertParamsToFormData(parameters)
                 })
-                .then(function (response) {
-                    if (response.status == 200) {
-                        response.json()
-                        .then(function (enginesisResult) {
-                            let errorMessage;
-                            if (enginesisResult == null) {
-                                // If Enginesis fails to return a valid object then the service must have failed, possible the response was not parsable JSON (e.g. error 500)
-                                debugLog("Non-standard API error for " + serviceURL + ": " + response.text());
-                                errorMessage = "Non-standard API service error while contacting Enginesis at " + enginesis.serverHost + " for " + serviceURL;
-                                enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
-                            }
-                            resolve(enginesisResult);
-                        })
-                        .catch(function (error) {
-                            const errorMessage = "Invalid response from Non-standard API at " + enginesis.serverHost + " for " + serviceURL + ": " + error.toString();
+                    .then(function (response) {
+                        if (response.status == 200) {
+                            response.json()
+                                .then(function (enginesisResult) {
+                                    let errorMessage;
+                                    if (enginesisResult == null) {
+                                        // If Enginesis fails to return a valid object then the service must have failed, possible the response was not parsable JSON (e.g. error 500)
+                                        debugLog("Non-standard API error for " + serviceURL + ": " + response.text());
+                                        errorMessage = "Non-standard API service error while contacting Enginesis at " + _enginesis.serverHost + " for " + serviceURL;
+                                        enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
+                                    }
+                                    resolve(enginesisResult);
+                                })
+                                .catch(function (error) {
+                                    const errorMessage = "Invalid response from Non-standard API at " + _enginesis.serverHost + " for " + serviceURL + ": " + error.toString();
+                                    const enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
+                                    debugLog(errorMessage);
+                                    resolve(enginesisResult);
+                                });
+                        } else {
+                            const errorMessage = "Network error " + response.status + " while contacting Non-standard API at " + _enginesis.serverHost + " for " + serviceURL;
                             const enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
                             debugLog(errorMessage);
                             resolve(enginesisResult);
-                        });
-                    } else {
-                        const errorMessage = "Network error " + response.status + " while contacting Non-standard API at " + enginesis.serverHost + " for " + serviceURL;
-                        const enginesisResult = forceErrorResponseObject(serviceURL, parameters.state_seq, "SERVICE_ERROR", errorMessage, parameters);
+                        }
+                    }, function (error) {
+                        errorMessage = "Enginesis Network error encountered, assuming we're offline. " + _enginesis.serverHost + " for " + serviceURL + ": " + error.toString();
                         debugLog(errorMessage);
-                        resolve(enginesisResult);
-                    }
-                }, function (error) {
-                    errorMessage = "Enginesis Network error encountered, assuming we're offline. " + enginesis.serverHost + " for " + serviceURL + ": " + error.toString();
-                    debugLog(errorMessage);
-                    resolve(
-                        forceErrorResponseObject(serviceURL, parameters.state_seq, "OFFLINE", errorMessage, parameters)
-                    );
-                })
-                .catch(function (error) {
-                    errorMessage = "Enginesis Network error encountered, assuming we're offline. " + enginesis.serverHost + " for " + serviceName + ": " + error.toString();
-                    debugLog(errorMessage);
-                    resolve(
-                        forceErrorResponseObject(serviceURL, parameters.state_seq, "OFFLINE", errorMessage, parameters)
-                    );
-                });
+                        resolve(
+                            forceErrorResponseObject(serviceURL, parameters.state_seq, "OFFLINE", errorMessage, parameters)
+                        );
+                    })
+                    .catch(function (error) {
+                        errorMessage = "Enginesis Network error encountered, assuming we're offline. " + _enginesis.serverHost + " for " + serviceName + ": " + error.toString();
+                        debugLog(errorMessage);
+                        resolve(
+                            forceErrorResponseObject(serviceURL, parameters.state_seq, "OFFLINE", errorMessage, parameters)
+                        );
+                    });
             }
         });
     },
@@ -3095,15 +3111,15 @@ export default {
             return immediateErrorResponse(serviceName, {}, "VALIDATION_FAILED", "The internal system is not in the proper operational state.", overRideCallBackFunction);
         }
         let siteMark = 0;
-        if ( ! enginesis.isUserLoggedIn) {
-            cookieSet(enginesis.anonymousUserKey, enginesis.anonymousUser, 60 * 60 * 24, "/", sessionCookieDomain(enginesis.serverHost), true);
-            siteMark = enginesis.anonymousUser.userId;
+        if ( ! _enginesis.isUserLoggedIn) {
+            cookieSet(_enginesis.anonymousUserKey, _enginesis.anonymousUser, 60 * 60 * 24, "/", sessionCookieDomain(_enginesis.serverHost), true);
+            siteMark = _enginesis.anonymousUser.userId;
         }
-        enginesis.gameId = isEmpty(gameId) ? enginesisContext.gameIdGet() : gameId;
-        enginesis.gameKey = isEmpty(gameKey) ? enginesis.gameKey : gameKey;
+        _enginesis.gameId = isEmpty(gameId) ? _enginesisContext.gameIdGet() : gameId;
+        _enginesis.gameKey = isEmpty(gameKey) ? _enginesis.gameKey : gameKey;
         const parameters = {
-            game_id: enginesis.gameId,
-            gamekey: enginesis.gameKey,
+            game_id: _enginesis.gameId,
+            gamekey: _enginesis.gameKey,
             site_mark: siteMark
         };
         return sendRequest(serviceName, parameters, overRideCallBackFunction);
@@ -3125,13 +3141,13 @@ export default {
             }
         }
         let siteMark = 0;
-        if ( ! enginesis.isUserLoggedIn) {
-            siteMark = enginesis.anonymousUser.userId;
+        if ( ! _enginesis.isUserLoggedIn) {
+            siteMark = _enginesis.anonymousUser.userId;
         }
         const parameters = {
             refresh_token: refreshToken,
-            game_id: enginesis.gameId,
-            gamekey: enginesis.gameKey,
+            game_id: _enginesis.gameId,
+            gamekey: _enginesis.gameKey,
             site_mark: siteMark
         };
         return sendRequest(serviceName, parameters, overRideCallBackFunction);
@@ -3239,10 +3255,10 @@ export default {
     sendToFriend: function(sendAttributes, overRideCallBackFunction) {
         const service = "GameDataCreate";
         let errorCode = "";
-        if (( ! enginesis.authTokenWasValidated || Math.floor(enginesis.loggedInUserInfo.user_id) == 0) && (isEmpty(sendAttributes.from_address) || isEmpty(sendAttributes.from_name))) {
+        if (( ! _enginesis.authTokenWasValidated || Math.floor(_enginesis.loggedInUserInfo.user_id) == 0) && (isEmpty(sendAttributes.from_address) || isEmpty(sendAttributes.from_name))) {
             // if not logged in, fromAddress, fromName must be provided. Otherwise we get it on the server from the logged in user info.
             errorCode = "INVALID_PARAMETER";
-        } else if (isEmpty(enginesis.gameId)) {
+        } else if (isEmpty(_enginesis.gameId)) {
             errorCode = "INVALID_GAME_ID";
         }
         if (errorCode == "") {
@@ -3262,37 +3278,37 @@ export default {
             if (sendAttributes.game_image) {
                 return new Promise(function(resolve) {
                     _requestFileUpload("gameshare", "game_image.png", sendAttributes.game_image)
-                    .then(function(enginesisResponse) {
-                        if (enginesisResponse.status && enginesisResponse.status.success == "1") {
-                            requestParameters.user_files = enginesisResponse.results.path + enginesisResponse.results.file;
-                        }
-                        sendRequest(service, requestParameters, overRideCallBackFunction)
                         .then(function(enginesisResponse) {
-                            resolve(enginesisResponse);
+                            if (enginesisResponse.status && enginesisResponse.status.success == "1") {
+                                requestParameters.user_files = enginesisResponse.results.path + enginesisResponse.results.file;
+                            }
+                            sendRequest(service, requestParameters, overRideCallBackFunction)
+                                .then(function(enginesisResponse) {
+                                    resolve(enginesisResponse);
+                                });
+                        }, function(enginesisResponse) {
+                            // there was an error uploading the file, should deal with it, but OK to continue
+                            debugLog("SendToFriend error " + enginesisResponse.toString() + " while uploading image, continuing anyway.");
+                            sendRequest(service, requestParameters, overRideCallBackFunction)
+                                .then(function(enginesisResponse) {
+                                    resolve(enginesisResponse);
+                                });
+                        })
+                        .catch(function(exception) {
+                            // there was an error uploading the file, should deal with it, but OK to continue
+                            debugLog("SendToFriend exception " + exception.toString() + " while uploading image, continuing anyway.");
+                            sendRequest(service, requestParameters, overRideCallBackFunction)
+                                .then(function(enginesisResponse) {
+                                    resolve(enginesisResponse);
+                                });
                         });
-                    }, function(enginesisResponse) {
-                        // there was an error uploading the file, should deal with it, but OK to continue
-                        debugLog("SendToFriend error " + enginesisResponse.toString() + " while uploading image, continuing anyway.");
-                        sendRequest(service, requestParameters, overRideCallBackFunction)
-                        .then(function(enginesisResponse) {
-                            resolve(enginesisResponse);
-                        });
-                    })
-                    .catch(function(exception) {
-                        // there was an error uploading the file, should deal with it, but OK to continue
-                        debugLog("SendToFriend exception " + exception.toString() + " while uploading image, continuing anyway.");
-                        sendRequest(service, requestParameters, overRideCallBackFunction)
-                            .then(function(enginesisResponse) {
-                                resolve(enginesisResponse);
-                            });
-                    });
-                    // callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+                    // callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
                 });
             } else {
                 return sendRequest(service, requestParameters, overRideCallBackFunction);
             }
         } else {
-            return immediateErrorResponse(service, {game_id: enginesis.gameId, from_address: sendAttributes.from_address, from_name: sendAttributes.from_name}, errorCode, "Error " + errorCode + " encountered while processing send to friend.", overRideCallBackFunction);
+            return immediateErrorResponse(service, {game_id: _enginesis.gameId, from_address: sendAttributes.from_address, from_name: sendAttributes.from_name}, errorCode, "Error " + errorCode + " encountered while processing send to friend.", overRideCallBackFunction);
         }
     },
 
@@ -3309,10 +3325,10 @@ export default {
             gameConfigId = 0;
         }
         if (typeof gameId === "undefined" || gameId == 0) {
-            gameId = enginesisContext.gameIdGet();
+            gameId = _enginesisContext.gameIdGet();
         }
         if (isEmpty(airDate)) {
-            airDate = enginesisContext.getDateNow();
+            airDate = _enginesisContext.getDateNow();
         }
         if (typeof categoryId === "undefined") {
             categoryId = 1;
@@ -3330,8 +3346,8 @@ export default {
      * @returns {Promise} Resolves with the EnginesisResponse when the server request completes.
      */
     gameTrackingRecord: function (category, action, label, hitData, overRideCallBackFunction) {
-        if (enginesis.isBrowserBuild) {
-            const gameIdString = enginesisContext.gameIdGet().toString();
+        if (_enginesis.isBrowserBuild) {
+            const gameIdString = _enginesisContext.gameIdGet().toString();
             try {
                 if (isNull(action)) {
                     action = gameIdString;
@@ -3344,7 +3360,7 @@ export default {
                 } else {
                     hitData = hitData.substring(0, 255);
                 }
-                if (enginesis.isBrowserBuild) {
+                if (_enginesis.isBrowserBuild) {
                     // use Google Analytics or Tag Manager if it is there (send event, category, action, label, value)
                     if (window.dataLayer != undefined) {
                         window.dataLayer.push({"event": category, "gameid": gameIdString, "action": action, "label": label, "value": hitData});
@@ -3479,10 +3495,10 @@ export default {
     },
 
     scoreSubmitUnauth: function (gameId, userName, score, gameData, timePlayed, userSource, overRideCallBackFunction) {
-        // @todo: userName = enginesis.anonymousUser.userName, site_mark = enginesis.anonymousUser.userId;
+        // @todo: userName = _enginesis.anonymousUser.userName, site_mark = _enginesis.anonymousUser.userId;
         return sendRequest("ScoreSubmitUnauth", {
             game_id: gameId,
-            session_id: enginesis.sessionId,
+            session_id: _enginesis.sessionId,
             user_name: userName,
             score: score,
             game_data: safeData(gameData),
@@ -3504,19 +3520,19 @@ export default {
      */
     decryptServerPayload: function(payload) {
         return new Promise(function(resolve, reject) {
-            const sessionId = enginesis.sessionId;
+            const sessionId = _enginesis.sessionId;
             const safePayload = base64URLDecode(payload);
             decryptString(safePayload, sessionId)
-            .then(function(decryptedData) {
-                if (decryptedData) {
-                    resolve(decryptedData);
-                } else {
-                    reject(new Error("Not able to decrypt payload from service, verify your session agrees with the server."));
-                }
-            })
-            .catch(function(exception) {
-                reject(exception);
-            });
+                .then(function(decryptedData) {
+                    if (decryptedData) {
+                        resolve(decryptedData);
+                    } else {
+                        reject(new Error("Not able to decrypt payload from service, verify your session agrees with the server."));
+                    }
+                })
+                .catch(function(exception) {
+                    reject(exception);
+                });
         });
     },
 
@@ -3539,7 +3555,7 @@ export default {
     scoreSubmit: function (gameId, score, level, gameData, timePlayed, overRideCallBackFunction) {
         return new Promise(function(resolve) {
             const service = "ScoreSubmit";
-            const sessionId = enginesis.sessionId;
+            const sessionId = _enginesis.sessionId;
             let errorCode = "";
 
             function respondWithError(errorCode, errorMessage) {
@@ -3551,16 +3567,16 @@ export default {
                     time_played: timePlayed
                 };
                 const enginesisResult = forceErrorResponseObject(service, 0, errorCode, errorMessage, parameters);
-                callbackPriority(enginesisResult, resolve, overRideCallBackFunction, enginesis.callBackFunction);
+                callbackPriority(enginesisResult, resolve, overRideCallBackFunction, _enginesis.callBackFunction);
             }
 
-            if ( ! enginesis.authTokenWasValidated || Math.floor(enginesis.loggedInUserInfo.user_id) == 0) {
+            if ( ! _enginesis.authTokenWasValidated || Math.floor(_enginesis.loggedInUserInfo.user_id) == 0) {
                 errorCode = "NOT_LOGGED_IN";
             } else if (sessionId == null) {
                 errorCode = "INVALID_SESSION";
             } else {
                 if (isEmpty(gameId)) {
-                    gameId = enginesis.gameId;
+                    gameId = _enginesis.gameId;
                     if (isEmpty(gameId)) {
                         errorCode = "INVALID_GAME_ID";
                     }
@@ -3568,38 +3584,38 @@ export default {
                 }
             }
             if (errorCode == "") {
-                encryptScoreSubmit(enginesis.siteId, enginesis.loggedInUserInfo.user_id, gameId, level, score, gameData, timePlayed, sessionId)
-                .then(function(submitString) {
-                    if (submitString) {
-                        sendRequest(
-                            service,
-                            {
-                                data: base64URLEncode(submitString)
-                            },
-                            overRideCallBackFunction
-                        )
-                        .then(function(enginesisResult) {
-                            resolve(enginesisResult);
-                        })
-                        .catch(function(exception) {
+                encryptScoreSubmit(_enginesis.siteId, _enginesis.loggedInUserInfo.user_id, gameId, level, score, gameData, timePlayed, sessionId)
+                    .then(function(submitString) {
+                        if (submitString) {
+                            sendRequest(
+                                service,
+                                {
+                                    data: base64URLEncode(submitString)
+                                },
+                                overRideCallBackFunction
+                            )
+                                .then(function(enginesisResult) {
+                                    resolve(enginesisResult);
+                                })
+                                .catch(function(exception) {
+                                    respondWithError(
+                                        "SYSTEM_ERROR",
+                                        "Exception encountered while exchanging score with server: " + exception.toString()
+                                    );
+                                });
+                        } else {
                             respondWithError(
                                 "SYSTEM_ERROR",
-                                "Exception encountered while exchanging score with server: " + exception.toString()
+                                "System error encountered while processing score submit."
                             );
-                        });
-                    } else {
+                        }
+                    })
+                    .catch(function(exception) {
                         respondWithError(
-                            "SYSTEM_ERROR",
-                            "System error encountered while processing score submit."
+                            "INVALID_PARAMETER",
+                            "Exception encountered while processing score submit: " + exception.toString()
                         );
-                    }
-                })
-                .catch(function(exception) {
-                    respondWithError(
-                        "INVALID_PARAMETER",
-                        "Exception encountered while processing score submit: " + exception.toString()
-                    );
-                });
+                    });
             } else {
                 respondWithError(
                     errorCode,
@@ -3615,7 +3631,7 @@ export default {
     scoreRankList: function (gameId, level, timePeriodType, timePeriod, startRank, numberOfRanks, overRideCallBackFunction) {
         const service = "ScoreRankList";
         if (isEmpty(gameId)) {
-            gameId = enginesis.gameId;
+            gameId = _enginesis.gameId;
         }
         if (isEmpty(timePeriodType)) {
             timePeriodType = 0;
@@ -3676,7 +3692,7 @@ export default {
 
     registeredUserCreate: function (userName, password, email, realName, dateOfBirth, gender, city, state, zipcode, countryCode, mobileNumber, imId, tagline, siteUserId, networkId, agreement, securityQuestionId, securityAnswer, imgUrl, aboutMe, additionalInfo, sourceSiteId, captchaId, captchaResponse, overRideCallBackFunction) {
         return sendRequest("RegisteredUserCreate", {
-            site_id: enginesis.siteId,
+            site_id: _enginesis.siteId,
             user_name: userName,
             real_name: realName,
             dob: dateOfBirth,
@@ -3699,15 +3715,15 @@ export default {
             security_question_id: securityQuestionId,
             security_answer: securityAnswer,
             source_site_id: sourceSiteId,
-            captcha_id: isEmpty(captchaId) ? enginesis.captchaId : captchaId,
-            captcha_response: isEmpty(captchaResponse) ? enginesis.captchaResponse : captchaResponse
+            captcha_id: isEmpty(captchaId) ? _enginesis.captchaId : captchaId,
+            captcha_response: isEmpty(captchaResponse) ? _enginesis.captchaResponse : captchaResponse
         }, overRideCallBackFunction);
     },
 
     registeredUserUpdate: function (userName, email, realName, dateOfBirth, gender, city, state, zipcode, countryCode, mobileNumber, imId, tagline, imgUrl, aboutMe, additionalInfo, captchaId, captchaResponse, overRideCallBackFunction) {
         return sendRequest("RegisteredUserUpdate", {
-            site_id: enginesis.siteId,
-            user_id: enginesis.userId,
+            site_id: _enginesis.siteId,
+            user_id: _enginesis.userId,
             user_name: userName,
             real_name: realName,
             dob: dateOfBirth,
@@ -3723,16 +3739,16 @@ export default {
             about_me: aboutMe,
             tagline: tagline,
             additional_info: additionalInfo,
-            captcha_id: isEmpty(captchaId) ? enginesis.captchaId : captchaId,
-            captcha_response: isEmpty(captchaResponse) ? enginesis.captchaResponse : captchaResponse,
+            captcha_id: isEmpty(captchaId) ? _enginesis.captchaId : captchaId,
+            captcha_response: isEmpty(captchaResponse) ? _enginesis.captchaResponse : captchaResponse,
         }, overRideCallBackFunction);
     },
 
     registeredUserSecurityUpdate: function (captchaId, captchaResponse, security_question_id, security_question, security_answer, overRideCallBackFunction) {
         return sendRequest("RegisteredUserSecurityUpdate", {
-            site_id: enginesis.siteId,
-            captcha_id: isEmpty(captchaId) ? enginesis.captchaId : captchaId,
-            captcha_response: isEmpty(captchaResponse) ? enginesis.captchaResponse : captchaResponse,
+            site_id: _enginesis.siteId,
+            captcha_id: isEmpty(captchaId) ? _enginesis.captchaId : captchaId,
+            captcha_response: isEmpty(captchaResponse) ? _enginesis.captchaResponse : captchaResponse,
             security_question_id: security_question_id,
             security_question: security_question,
             security_answer: security_answer
@@ -3787,16 +3803,16 @@ export default {
 
     registeredUserRequestPasswordChange: function (overRideCallBackFunction) {
         return sendRequest("RegisteredUserRequestPasswordChange", {
-            site_id: enginesis.siteId
+            site_id: _enginesis.siteId
         }, overRideCallBackFunction);
     },
 
     // @todo: Should include the user-id?
     registeredUserPasswordChange: function (captchaId, captchaResponse, password, secondary_password, overRideCallBackFunction) {
         return sendRequest("RegisteredUserPasswordChange", {
-            site_id: enginesis.siteId,
-            captcha_id: isEmpty(captchaId) ? enginesis.captchaId : captchaId,
-            captcha_response: isEmpty(captchaResponse) ? enginesis.captchaResponse : captchaResponse,
+            site_id: _enginesis.siteId,
+            captcha_id: isEmpty(captchaId) ? _enginesis.captchaId : captchaId,
+            captcha_response: isEmpty(captchaResponse) ? _enginesis.captchaResponse : captchaResponse,
             password: password,
             secondary_password: secondary_password
         }, overRideCallBackFunction);
@@ -3804,7 +3820,7 @@ export default {
 
     registeredUserSecurityGet: function (overRideCallBackFunction) {
         return sendRequest("RegisteredUserSecurityGet", {
-            site_id: enginesis.siteId,
+            site_id: _enginesis.siteId,
             site_user_id: ""
         }, overRideCallBackFunction);
     },
@@ -3958,7 +3974,7 @@ export default {
      */
     avatarURL: function (size, userId) {
         if (userId == 0) {
-            userId = enginesis.loggedInUserInfo ? enginesis.loggedInUserInfo.user_id : 0;
+            userId = _enginesis.loggedInUserInfo ? _enginesis.loggedInUserInfo.user_id : 0;
         }
         // @todo: Size is determined by site_data, sites could have different sizes
         if (size < 0) {
@@ -3966,7 +3982,7 @@ export default {
         } else if (size > 2) {
             size = 2;
         }
-        return enginesis.siteResources.avatarImageURL + "?site_id=" + enginesis.siteId + "&user_id=" + userId + "&size=" + size;
+        return _enginesis.siteResources.avatarImageURL + "?site_id=" + _enginesis.siteId + "&user_id=" + userId + "&size=" + size;
     },
 
     /**
@@ -4050,14 +4066,14 @@ export default {
      * @returns {boolean} True if the requested game_id is a favorite game for this user.
      */
     isUserFavoriteGame: function (game_id, callBackFunction) {
-        const gameId = parseInt(game_id, 10) || enginesis.gameId;
-        const isFavorite = enginesis.favoriteGames.has(gameId);
-        if (typeof callBackFunction === "function" && enginesis.favoriteGamesNextCheck < Date.now()) {
-            enginesisContext.userFavoriteGamesList()
-            .then(function(enginesisResult) {
-                // @todo: handle error from enginesisResult
-                callBackFunction(gameId, enginesis.favoriteGames.has(gameId));
-            });
+        const gameId = parseInt(game_id, 10) || _enginesis.gameId;
+        const isFavorite = _enginesis.favoriteGames.has(gameId);
+        if (typeof callBackFunction === "function" && _enginesis.favoriteGamesNextCheck < Date.now()) {
+            _enginesisContext.userFavoriteGamesList()
+                .then(function(enginesisResult) {
+                    // @todo: handle error from enginesisResult
+                    callBackFunction(gameId, _enginesis.favoriteGames.has(gameId));
+                });
         }
         return isFavorite;
     },
@@ -4069,8 +4085,8 @@ export default {
      */
     userFavoriteGamesList: function (overRideCallBackFunction) {
         // @todo: wait until timer expires? Or do it now because caller wants it now?
-        // if (enginesis.favoriteGamesNextCheck < Date.now()) {
-        enginesis.favoriteGamesNextCheck = Date.now() + 60000;
+        // if (_enginesis.favoriteGamesNextCheck < Date.now()) {
+        _enginesis.favoriteGamesNextCheck = Date.now() + 60000;
         return sendRequest("UserFavoriteGamesList", {}, overRideCallBackFunction);
     },
 
@@ -4082,12 +4098,12 @@ export default {
      */
     userFavoriteGamesAssign: function(game_id, overRideCallBackFunction) {
         const serviceName = "UserFavoriteGamesAssign";
-        const gameId = game_id || enginesis.gameId;
+        const gameId = game_id || _enginesis.gameId;
         const serviceParameters = {
             game_id: gameId
         };
-        enginesis.favoriteGames.add(gameId);
-        if ( ! enginesis.isUserLoggedIn) {
+        _enginesis.favoriteGames.add(gameId);
+        if ( ! _enginesis.isUserLoggedIn) {
             const errorCode = "NOT_AUTHENTICATED";
             const errorMessage = "You must log in to update your favorite games.";
             anonymousUserSave();
@@ -4106,14 +4122,14 @@ export default {
     userFavoriteGamesAssignList: function(game_id_list, overRideCallBackFunction) {
         const gameIdList = game_id_list.split(",");
         for (let i = 0; i < gameIdList.length; i += 1) {
-            enginesis.favoriteGames.add(gameIdList[i]);
+            _enginesis.favoriteGames.add(gameIdList[i]);
         }
         const serviceName = "UserFavoriteGamesAssignList";
         const serviceParameters = {
             game_id_list: game_id_list,
             delimiter: ","
         };
-        if ( ! enginesis.isUserLoggedIn) {
+        if ( ! _enginesis.isUserLoggedIn) {
             const errorCode = "NOT_AUTHENTICATED";
             const errorMessage = "You must log in to update your favorite games.";
             anonymousUserSave();
@@ -4130,13 +4146,13 @@ export default {
      * @returns {Promise} Resolves with the EnginesisResponse when the server request completes.
      */
     userFavoriteGamesUnassign: function(game_id, overRideCallBackFunction) {
-        const gameId = game_id || enginesis.gameId;
+        const gameId = game_id || _enginesis.gameId;
         const serviceName = "UserFavoriteGamesUnassign";
         const serviceParameters = {
             game_id: gameId
         };
-        enginesis.favoriteGames.delete(gameId);
-        if ( ! enginesis.isUserLoggedIn) {
+        _enginesis.favoriteGames.delete(gameId);
+        if ( ! _enginesis.isUserLoggedIn) {
             const errorCode = "NOT_AUTHENTICATED";
             const errorMessage = "You must log in to update your favorite games.";
             anonymousUserSave();
@@ -4155,14 +4171,14 @@ export default {
     userFavoriteGamesUnassignList: function(game_id_list, overRideCallBackFunction) {
         const gameIdList = game_id_list.split(",");
         for (let i = 0; i < gameIdList.length; i += 1) {
-            enginesis.favoriteGames.delete(gameIdList[i]);
+            _enginesis.favoriteGames.delete(gameIdList[i]);
         }
         const serviceName = "UserFavoriteGamesUnassignList";
         const serviceParameters = {
             game_id_list: game_id_list,
             delimiter: ","
         };
-        if ( ! enginesis.isUserLoggedIn) {
+        if ( ! _enginesis.isUserLoggedIn) {
             const errorCode = "NOT_AUTHENTICATED";
             const errorMessage = "You must log in to update your favorite games.";
             anonymousUserSave();
@@ -4184,10 +4200,10 @@ export default {
     },
 
     anonymousUserSetDateLastVisit: function() {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        enginesis.anonymousUser.dateLastVisit = new Date();
+        _enginesis.anonymousUser.dateLastVisit = new Date();
     },
 
     /**
@@ -4196,15 +4212,15 @@ export default {
      * @param {boolean} ifChanged If true, only change the email if it changed. If false, only change the email if never set.
      */
     anonymousUserSetSubscriberEmail: function(emailAddress, ifChanged) {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
         if (typeof ifChanged === "undefined") {
             ifChanged = true;
         }
-        const priorValue = enginesis.anonymousUser.subscriberEmail;
+        const priorValue = _enginesis.anonymousUser.subscriberEmail;
         if ((ifChanged && emailAddress != priorValue) || ( ! ifChanged && isEmpty(priorValue))) {
-            enginesis.anonymousUser.subscriberEmail = emailAddress;
+            _enginesis.anonymousUser.subscriberEmail = emailAddress;
             anonymousUserSave();
         }
     },
@@ -4214,10 +4230,10 @@ export default {
      * @returns {string}
      */
     anonymousUserGetSubscriberEmail: function() {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        return enginesis.anonymousUser.subscriberEmail;
+        return _enginesis.anonymousUser.subscriberEmail;
     },
 
     /**
@@ -4226,15 +4242,15 @@ export default {
      * @param {boolean} ifChanged If true, only change the name if it changed. If false, only change the name if never set.
      */
     anonymousUserSetUserName: function(userName, ifChanged) {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
         if (typeof ifChanged === "undefined") {
             ifChanged = true;
         }
-        const priorValue = enginesis.anonymousUser.userName;
+        const priorValue = _enginesis.anonymousUser.userName;
         if ((ifChanged && userName != priorValue) || ( ! ifChanged && isEmpty(priorValue))) {
-            enginesis.anonymousUser.userName = userName;
+            _enginesis.anonymousUser.userName = userName;
             anonymousUserSave();
         }
     },
@@ -4244,10 +4260,10 @@ export default {
      * @returns {string}
      */
     anonymousUserGetUserName: function() {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        return enginesis.anonymousUser.userName;
+        return _enginesis.anonymousUser.userName;
     },
 
     /**
@@ -4256,11 +4272,11 @@ export default {
      * @param userId {integer}
      */
     anonymousUserSetId: function(userId) {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        if (typeof enginesis.anonymousUser.userId === "undefined" || enginesis.anonymousUser.userId < 10000) {
-            enginesis.anonymousUser.userId = userId;
+        if (typeof _enginesis.anonymousUser.userId === "undefined" || _enginesis.anonymousUser.userId < 10000) {
+            _enginesis.anonymousUser.userId = userId;
             anonymousUserSave();
         }
     },
@@ -4270,10 +4286,10 @@ export default {
      * @returns {string}
      */
     anonymousUserGetId: function() {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        return enginesis.anonymousUser.userId || 0;
+        return _enginesis.anonymousUser.userId || 0;
     },
 
     /**
@@ -4281,10 +4297,10 @@ export default {
      * @param {integer} gameId
      */
     anonymousUserAddFavoriteGame: function(gameId) {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        enginesis.anonymousUser.favoriteGames.add(gameId);
+        _enginesis.anonymousUser.favoriteGames.add(gameId);
         anonymousUserSave();
     },
 
@@ -4294,10 +4310,10 @@ export default {
      * @param {integer} gameId
      */
     anonymousUserGamePlayed: function(gameId) {
-        if (enginesis.anonymousUser == null) {
+        if (_enginesis.anonymousUser == null) {
             anonymousUserLoad();
         }
-        enginesis.anonymousUser.gamesPlayed.add(gameId);
+        _enginesis.anonymousUser.gamesPlayed.add(gameId);
         anonymousUserSave();
     },
 
@@ -4305,7 +4321,7 @@ export default {
     // Conference services
     // ===========================================================================================================
     conferenceAssetRootPath: function(conferenceId) {
-        return "https://" + enginesis.serverHost + "/sites/" + enginesis.siteId + "/conf/" + conferenceId + "/";
+        return "https://" + _enginesis.serverHost + "/sites/" + _enginesis.siteId + "/conf/" + conferenceId + "/";
     },
 
     conferenceGet: function(conferenceId, overRideCallBackFunction) {
