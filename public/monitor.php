@@ -4,7 +4,7 @@
 require_once('../services/common.php');
 
 // Show additional verification information
-$showInfo = isset($_GET['info']) && $_GET['info'] == 990;
+$showInfo = isset($_GET['infoext']) && $_GET['infoext'] == 990;
 
 // Verify PHP is properly loaded and we have common.php properly loaded
 $pageok = true;
